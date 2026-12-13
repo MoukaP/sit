@@ -1,0 +1,2266 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Síťová Architektura CCNA 200-301 v1.1 – Firma, Škola, SMB, Dům & Internet</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: #040812;
+      color: #f1f5f9;
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+
+    #labels-container {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 10;
+    }
+    .node-bubble {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      background: rgba(8, 14, 26, 0.92);
+      border: 1.5px solid rgba(56, 189, 248, 0.55);
+      border-radius: 8px;
+      padding: 3px 7px;
+      color: #f8fafc;
+      font-size: 10px;
+      line-height: 1.2;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.78);
+      pointer-events: auto;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+      backdrop-filter: blur(5px);
+    }
+    .node-bubble:hover {
+      transform: translate(-50%, -106%) scale(1.08);
+      border-color: #38bdf8;
+      z-index: 45;
+    }
+    .node-bubble.active-bubble {
+      border-color: #fbbf24 !important;
+      background: rgba(42, 31, 8, 0.97) !important;
+      box-shadow: 0 0 22px rgba(251, 191, 36, 0.75);
+      z-index: 50;
+    }
+    .node-bubble.outside-bubble {
+      border-color: rgba(249, 115, 22, 0.8);
+      background: rgba(34, 14, 9, 0.93);
+    }
+    .node-bubble.school-bubble {
+      border-color: rgba(250, 204, 21, 0.65);
+    }
+    .node-bubble.smb-bubble {
+      border-color: rgba(45, 212, 191, 0.65);
+    }
+    .node-bubble.home-bubble {
+      border-color: rgba(244, 114, 182, 0.65);
+    }
+    .node-bubble.person-bubble {
+      border-color: rgba(52, 211, 153, 0.88);
+      background: rgba(7, 29, 23, 0.94);
+    }
+    /* Okamžité skrytí bublin, kterých se filtr nebo viditelnost budovy netýká */
+    .node-bubble.hidden-bubble {
+      display: none !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    .zone-sign {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      pointer-events: auto;
+      cursor: pointer;
+      white-space: nowrap;
+      border: 1.5px solid rgba(255,255,255,0.25);
+      background: rgba(6, 11, 20, 0.88);
+      box-shadow: 0 3px 12px rgba(0,0,0,0.7);
+      transition: transform 0.15s ease;
+    }
+    .zone-sign:hover { transform: translate(-50%, -50%) scale(1.06); }
+    .zone-sign.hidden-sign { display: none !important; }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.45); }
+    ::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.8); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 1); }
+
+    .glass-panel {
+      background: rgba(8, 14, 26, 0.91);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 3D Plátno -->
+  <div id="canvas-wrapper" class="fixed inset-0 w-full h-full"></div>
+
+  <!-- Plovoucí 3D HTML bubliny -->
+  <div id="labels-container"></div>
+
+  <!-- HORNÍ LIŠTA: Přepínač viditelnosti 5 objektů + Přelet kamery -->
+  <header class="fixed top-2 left-2 right-2 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="glass-panel rounded-xl px-3 py-1.5 flex items-center gap-2 pointer-events-auto shadow-xl">
+      <button id="toggle-left-btn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-sky-300 border border-slate-700 transition">
+        ☰ Encyklopedie
+      </button>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <h1 class="text-xs sm:text-sm font-extrabold tracking-tight text-white">
+            CCNA 200-301 v1.1 – 3D Svět Sítí (Firma, Škola, SMB, Dům & Cloud)
+          </h1>
+        </div>
+        <p class="text-[10px] text-slate-400 hidden xl:block">
+          Klikni na oko 👁️ pro skrytí/zobrazení celé budovy • Klik na název budovy přeletí kamerou • Filtr vrstev vpravo skryje netýkající se bubliny
+        </p>
+      </div>
+    </div>
+
+    <!-- OVLÁDÁNÍ 5 HLAVNÍCH OBJEKTŮ (Zobrazit/Skrýt + Přelet kamery) -->
+    <div class="glass-panel rounded-xl p-1 flex flex-wrap items-center gap-1 pointer-events-auto shadow-xl">
+      <button onclick="flyToBuilding('ALL')" class="px-2 py-1 rounded-lg text-[11px] font-extrabold bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 transition">
+        🌐 Celý svět
+      </button>
+
+      <!-- Objekt E: Vnější Internet & Cloud -->
+      <div class="flex items-center rounded-lg bg-orange-950/85 border border-orange-500/40 overflow-hidden">
+        <button onclick="flyToBuilding('OUTSIDE')" class="px-2 py-1 text-[11px] font-bold text-orange-300 hover:bg-orange-900/60 transition" title="Přeletět na Vnější Internet & Cloud">
+          🌍 Internet
+        </button>
+        <button id="vis-OUTSIDE" onclick="toggleBuildingVisibility('OUTSIDE')" class="px-1.5 py-1 text-[11px] bg-orange-900/60 hover:bg-orange-800 text-orange-200 border-l border-orange-500/30" title="Zobrazit / Skrýt Vnější Internet">
+          👁️
+        </button>
+      </div>
+
+      <!-- Objekt A: Velká Firma -->
+      <div class="flex items-center rounded-lg bg-sky-950/85 border border-sky-500/40 overflow-hidden">
+        <button onclick="flyToBuilding('ENTERPRISE')" class="px-2 py-1 text-[11px] font-bold text-sky-300 hover:bg-sky-900/60 transition" title="Přeletět na Velkou firmu">
+          🏢 Velká firma
+        </button>
+        <button id="vis-ENTERPRISE" onclick="toggleBuildingVisibility('ENTERPRISE')" class="px-1.5 py-1 text-[11px] bg-sky-900/60 hover:bg-sky-800 text-sky-200 border-l border-sky-500/30" title="Zobrazit / Skrýt Velkou firmu">
+          👁️
+        </button>
+      </div>
+
+      <!-- Objekt B: Střední Škola -->
+      <div class="flex items-center rounded-lg bg-amber-950/85 border border-amber-500/40 overflow-hidden">
+        <button onclick="flyToBuilding('SCHOOL')" class="px-2 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-900/60 transition" title="Přeletět na Střední školu">
+          🏫 Škola (2 učebny)
+        </button>
+        <button id="vis-SCHOOL" onclick="toggleBuildingVisibility('SCHOOL')" class="px-1.5 py-1 text-[11px] bg-amber-900/60 hover:bg-amber-800 text-amber-200 border-l border-amber-500/30" title="Zobrazit / Skrýt Střední školu">
+          👁️
+        </button>
+      </div>
+
+      <!-- Objekt C: Menší Firmička -->
+      <div class="flex items-center rounded-lg bg-teal-950/85 border border-teal-500/40 overflow-hidden">
+        <button onclick="flyToBuilding('SMB')" class="px-2 py-1 text-[11px] font-bold text-teal-300 hover:bg-teal-900/60 transition" title="Přeletět na Menší firmičku">
+          🏪 Menší firma
+        </button>
+        <button id="vis-SMB" onclick="toggleBuildingVisibility('SMB')" class="px-1.5 py-1 text-[11px] bg-teal-900/60 hover:bg-teal-800 text-teal-200 border-l border-teal-500/30" title="Zobrazit / Skrýt Menší firmičku">
+          👁️
+        </button>
+      </div>
+
+      <!-- Objekt D: Rodinný Dům -->
+      <div class="flex items-center rounded-lg bg-pink-950/85 border border-pink-500/40 overflow-hidden">
+        <button onclick="flyToBuilding('HOME')" class="px-2 py-1 text-[11px] font-bold text-pink-300 hover:bg-pink-900/60 transition" title="Přeletět na Rodinný dům">
+          🏠 Rodinný dům
+        </button>
+        <button id="vis-HOME" onclick="toggleBuildingVisibility('HOME')" class="px-1.5 py-1 text-[11px] bg-pink-900/60 hover:bg-pink-800 text-pink-200 border-l border-pink-500/30" title="Zobrazit / Skrýt Rodinný dům">
+          👁️
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- LEVÝ PANEL: Encyklopedie CCNA 200-301 v1.1 + Reálné scénáře všech 5 budov -->
+  <aside id="left-panel" class="fixed top-16 bottom-11 left-2 w-80 max-w-[88vw] glass-panel rounded-2xl z-20 flex flex-col shadow-2xl transition-transform duration-200">
+    <div class="p-2.5 border-b border-slate-800 flex items-center justify-between gap-2">
+      <div>
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-sky-400">Encyklopedie CCNA & Budovy</div>
+        <div class="text-[10px] text-slate-400">Výběr skryje netýkající se 3D bubliny</div>
+      </div>
+      <button id="clear-selection-btn" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 border border-slate-700">
+        Reset filtru
+      </button>
+    </div>
+
+    <div class="p-2 border-b border-slate-800 space-y-1.5">
+      <input id="topic-search" type="text" placeholder="Hledat (Škola, Student, Novák, Dům, VPN, OSPF, VLAN)..."
+        class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900/95 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+      <div class="flex gap-1.5">
+        <button id="next-topic-btn" class="flex-1 py-1.5 px-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition shadow">
+          Další téma →
+        </button>
+        <button id="auto-tour-btn" class="py-1.5 px-2.5 rounded-lg bg-amber-600/90 hover:bg-amber-500 text-white text-xs font-bold transition shadow">
+          ▶ Auto
+        </button>
+      </div>
+    </div>
+
+    <div id="topics-list" class="flex-1 overflow-y-auto p-2 space-y-2.5"></div>
+  </aside>
+
+  <!-- PRAVÝ PANEL: Filtr vrstev L1–L7 (skryje netýkající se bubliny) + Přehledná česká karta -->
+  <aside id="right-panel" class="fixed top-16 bottom-11 right-2 w-96 max-w-[92vw] glass-panel rounded-2xl z-20 flex flex-col shadow-2xl">
+    <div class="p-2.5 border-b border-slate-800 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-400">Filtr OSI vrstvy (skryje ostatní bubliny)</span>
+        <span id="visible-count-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">0 / 0 uzlů</span>
+      </div>
+      <div class="grid grid-cols-5 gap-1">
+        <button data-layer="ALL" class="layer-btn py-1.5 px-1 rounded-lg text-[11px] font-extrabold bg-sky-600 text-white border border-sky-400 transition">
+          Vše
+        </button>
+        <button data-layer="L1" class="layer-btn py-1.5 px-1 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition">
+          L1<br><span class="text-[9px] font-normal text-slate-400">Fyzická</span>
+        </button>
+        <button data-layer="L2" class="layer-btn py-1.5 px-1 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition">
+          L2<br><span class="text-[9px] font-normal text-slate-400">Linková</span>
+        </button>
+        <button data-layer="L3" class="layer-btn py-1.5 px-1 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition">
+          L3<br><span class="text-[9px] font-normal text-slate-400">Síťová</span>
+        </button>
+        <button data-layer="L4-7" class="layer-btn py-1.5 px-1 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition">
+          L4–L7<br><span class="text-[9px] font-normal text-slate-400">Aplikace</span>
+        </button>
+      </div>
+      <div id="layer-summary-box" class="text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 leading-snug">
+        Zobrazeno všech 5 propojených zón (Velká firma, Škola, Menší firma, Rodinný dům a Internet).
+      </div>
+    </div>
+
+    <div id="detail-content" class="flex-1 overflow-y-auto p-3 space-y-2.5 text-sm"></div>
+  </aside>
+
+  <!-- SPODNÍ LIŠTA OVLÁDÁNÍ -->
+  <footer class="fixed bottom-1.5 left-2 right-2 z-20 flex justify-center pointer-events-none">
+    <div class="glass-panel rounded-xl px-3.5 py-1 flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-300 pointer-events-auto shadow-xl">
+      <span><strong class="text-sky-300">Levý klik + tah:</strong> Otáčení</span>
+      <span>•</span>
+      <span><strong class="text-sky-300">Pravý klik + tah:</strong> Posun</span>
+      <span>•</span>
+      <span><strong class="text-sky-300">Kolečko:</strong> Zoom</span>
+      <span>•</span>
+      <span><strong class="text-emerald-300">WASD / Šipky:</strong> Chůze po mapě</span>
+      <span>•</span>
+      <span><strong class="text-amber-300">Klik na zařízení / osobu:</strong> Karta vpravo</span>
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // 1. KOMPLETNÍ DATABÁZE UZLŮ PRO VŠECH 5 OBJEKTŮ (OUTSIDE, FIRMA, ŠKOLA, SMB, DŮM)
+    // =========================================================================
+    const NODES_DATA = [
+      // =======================================================================
+      // OBJEKT E: VNĚJŠÍ SVĚT – ISP PÁTEŘ, VEŘEJNÝ INTERNET & CLOUD (OUTSIDE)
+      // =======================================================================
+      {
+        id: 'internet_cloud',
+        name: 'Veřejný Internet (Globální WAN Páteř)',
+        short: '🌍 VEŘEJNÝ INTERNET (WAN)',
+        building: 'OUTSIDE',
+        outside: true,
+        pos: [-64, 5.2, -10],
+        type: 'cloud_internet',
+        layers: ['L1', 'L3'],
+        ip: '0.0.0.0/0 (Veřejný IPv4 & IPv6 prostor)',
+        whatIsIt: 'Public Internet / Global WAN Backbone (Outside / Untrusted Zone) – celosvětová veřejná síť mimo všechny budovy.',
+        howLayerWorks: 'L3 směruje pakety mezi autonomními systémy (BGP) podle veřejných IP adres; L1 tvoří dálkové optické kabely (SMF).',
+        buildingRole: 'Propojuje všechny 4 budovy (Velkou firmu, Střední školu, Menší firmičku i Rodinný dům) se světem a Cloudem. Vše vlevo od červené hraniční zdi je nedůvěryhodný vnější svět.',
+        examTip: 'Privátní IP adresy (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) se na veřejném internetu nesměrují – proto každá budova potřebuje NAT/PAT.'
+      },
+      {
+        id: 'isp_backbone_1',
+        name: 'Páteřní Router ISP 1 (Primární optický operátor)',
+        short: 'ISP 1 Router (BGP / SMF)',
+        building: 'OUTSIDE',
+        outside: true,
+        pos: [-52, 0, -24],
+        type: 'router',
+        layers: ['L1', 'L2', 'L3'],
+        ip: '203.0.113.0/24 & 198.51.100.0/24',
+        whatIsIt: 'Tier-1 ISP Core Router (Single-Mode Fiber & BGP) – hlavní páteřní směrovač poskytovatele internetu.',
+        howLayerWorks: 'L1 (žluté jednovidové optické vlákno SMF na desítky kilometrů), L2 (Metro Ethernet) a L3 (směrování veřejných bloků IP adres).',
+        buildingRole: 'Přivádí vysokorychlostní optický internet do Velké firmy i do Střední školy.',
+        examTip: 'Single-Mode Fiber (SMF) používá laser a přenáší signál na desítky kilometrů; Multimode (MMF) používá LED a je pro krátké vzdálenosti uvnitř budov.'
+      },
+      {
+        id: 'isp_backbone_2',
+        name: 'Páteřní Router ISP 2 (Záložní ISP & Přístupová síť)',
+        short: 'ISP 2 Router (Záložní WAN)',
+        building: 'OUTSIDE',
+        outside: true,
+        pos: [-52, 0, 12],
+        type: 'router',
+        layers: ['L1', 'L2', 'L3'],
+        ip: '192.0.2.0/24 (WAN pro SMB & Domácnosti)',
+        whatIsIt: 'Secondary ISP & Broadband Edge Router – druhý nezávislý poskytovatel připojení.',
+        howLayerWorks: 'L3 poskytuje záložní cestu pro Velkou firmu (Floating Static Route s vyšší AD) a hlavní přípojku pro Menší firmičku a Rodinný dům (FTTH optika).',
+        buildingRole: 'Zajišťuje redundanci pro Enterprise HQ a přivádí internet do Menší firmičky a Rodinného domu.',
+        examTip: 'Floating Static Route má vyšší Administrative Distance (např. AD 120 než OSPF AD 110), takže do směrovací tabulky naskočí až při výpadku hlavní linky.'
+      },
+      {
+        id: 'public_cloud',
+        name: 'Veřejný Cloud (AWS / Azure / SaaS / Bakaláři Cloud)',
+        short: '☁️ Public Cloud (SaaS/IaaS)',
+        building: 'OUTSIDE',
+        outside: true,
+        pos: [-64, 4.8, 16],
+        type: 'cloud_saas',
+        layers: ['L3', 'L4-7'],
+        ip: 'Cloud SaaS / IaaS / Cloud Dashboard (HTTPS 443)',
+        whatIsIt: 'Public Cloud Services (CCNA 1.2.f On-premise vs. Cloud) – externí datacentra a cloudové aplikace.',
+        howLayerWorks: 'L4–L7 (šifrované webové aplikace HTTPS/TLS, cloudové zálohy a SaaS služby) nad L3 veřejným internetem.',
+        buildingRole: 'Využívá ho Velká firma (SaaS aplikace), Škola (cloudové zálohy) i Rodinný dům (streamování videa).',
+        examTip: 'U zkoušky rozlišuj On-premise (vlastní servery v budově pod tvou správou) vs. Cloud (pronajaté zdroje mimo budovu).'
+      },
+      {
+        id: 'public_dns_ntp',
+        name: 'Veřejné Root DNS (8.8.8.8) & Stratum 1 NTP',
+        short: 'Veřejné DNS 8.8.8.8 & NTP',
+        building: 'OUTSIDE',
+        outside: true,
+        pos: [-52, 0, -6],
+        type: 'server_ext',
+        layers: ['L3', 'L4-7'],
+        ip: '8.8.8.8 / 2001:4860:4860::8888 (UDP 53 & 123)',
+        whatIsIt: 'External Public DNS Resolver & Stratum 1 NTP Time Server – celosvětový překladač domén a atomový čas.',
+        howLayerWorks: 'L7 protokoly DNS (překlad jmen na IP adresy) a NTP (synchronizace přesného času) nad transportním protokolem L4 UDP (porty 53 a 123).',
+        buildingRole: 'Všechny 4 budovy se sem dotazují na překlad internetových domén a synchronizují si přesný čas pro certifikáty a logy.',
+        examTip: 'DNS i NTP používají primárně UDP (port 53 a 123). Bez přesného NTP času selhává ověřování certifikátů (TLS/802.1X) a časové značky v Syslogu!'
+      },
+
+      // =======================================================================
+      // OBJEKT A: VELKÁ FIRMA (ENTERPRISE HQ) – x: [-36 .. +12], z: [-42 .. -4]
+      // =======================================================================
+      {
+        id: 'ent_edge_router',
+        name: 'Firma: Hraniční Router (Edge + NAT/PAT + Default Route)',
+        short: 'Edge Router (NAT/PAT)',
+        building: 'ENTERPRISE',
+        pos: [-32, 0, -34],
+        type: 'router',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: 'Outside: 203.0.113.2/30 | Inside: 10.0.0.1/30',
+        whatIsIt: 'Enterprise Edge Router (NAT Overload / PAT, Default Route 0.0.0.0/0) – hlavní brána Velké firmy do internetu.',
+        howLayerWorks: 'L3 směruje odchozí provoz přes Default Route 0.0.0.0/0; L4 PAT překládá stovky privátních IP (10.10.x.x) na jedinou veřejnou IP pomocí portů.',
+        buildingRole: 'Odděluje vnitřní síť Velké firmy od vnějšího světa (ISP 1 a ISP 2).',
+        examTip: 'PAT (NAT Overload) mapuje mnoho privátních IP adres na jednu veřejnou IP adresu tím, že sleduje unikátní čísla zdrojových TCP/UDP portů.'
+      },
+      {
+        id: 'ent_ngfw',
+        name: 'Firma: Next-Gen Firewall & IPS (NGFW + Extended ACL)',
+        short: 'NGFW + IPS + ACL',
+        building: 'ENTERPRISE',
+        pos: [-32, 0, -24],
+        type: 'firewall',
+        layers: ['L3', 'L4-7'],
+        ip: 'Inspekce L3–L7 | IPS podpisy & Zóny',
+        whatIsIt: 'Next-Generation Firewall & Intrusion Prevention System (CCNA 1.1.c, 5.1, 5.6) – hlavní bezpečnostní štít firmy.',
+        howLayerWorks: 'L3–L4 (stavový firewall a ACL filtrují IP a porty) + L7 (hloubková inspekce aplikací a aktivní blokování útoků IPS v reálném čase).',
+        buildingRole: 'Chrání celou Velkou firmu před útoky z internetu a odděluje veřejnou DMZ zónu od vnitřní sítě.',
+        examTip: 'Rozdíl IDS vs. IPS: IDS (Detection) provoz jen kopíruje a hlásí poplach; IPS (Prevention) stojí přímo v cestě (inline) a škodlivý paket okamžitě zahodí.'
+      },
+      {
+        id: 'ent_vpn_gw',
+        name: 'Firma: IPsec VPN Koncentrátor (Site-to-Site s SMB)',
+        short: 'IPsec VPN Brána',
+        building: 'ENTERPRISE',
+        pos: [-32, 0, -14],
+        type: 'firewall',
+        layers: ['L3', 'L4-7'],
+        ip: 'IPsec ESP / IKEv2 (UDP 500 & 4500)',
+        whatIsIt: 'IPsec Site-to-Site & Remote Access VPN Concentrator (CCNA 5.5) – šifrovaná brána pro propojení poboček.',
+        howLayerWorks: 'L3: Pomocí IKEv2 vyjedná šifrovací klíče a protokolem IPsec ESP zabalí a zašifruje celé vnitřní pakety přes veřejný internet.',
+        buildingRole: 'Udržuje stálý šifrovaný Site-to-Site IPsec VPN tunel s Menší firmičkou (Objekt C), aby mohla bezpečně přistupovat do firemního ERP.',
+        examTip: 'IPsec poskytuje důvěrnost (šifrování AES), integritu (SHA-2) a autentizaci původu dat přes nedůvěryhodný internet.'
+      },
+      {
+        id: 'ent_dmz_server',
+        name: 'Firma: DMZ Server (Firemní Web & Captive Portal)',
+        short: 'DMZ Web & Captive Portal',
+        building: 'ENTERPRISE',
+        pos: [-32, 0, -6],
+        type: 'server',
+        layers: ['L3', 'L4-7'],
+        ip: '172.16.10.10/24 (DMZ VLAN 90 | HTTPS 443)',
+        whatIsIt: 'Demilitarized Zone (DMZ) Web & Captive Portal Server – izolovaná zóna pro služby viditelné zvenku i pro návštěvy.',
+        howLayerWorks: 'L7 webový server HTTPS – hostuje firemní web a přihlašovací stránku (Captive Portal) pro návštěvu Lucii na Guest Wi-Fi.',
+        buildingRole: 'Kdyby útočník z internetu napadl tento webový server, firewall ho z DMZ nepustí dál do vnitřní firemní sítě.',
+        examTip: 'DMZ je polodůvěryhodná zóna mezi Outside (Internet) a Inside (Vnitřní síť).'
+      },
+      // Recepce & fyzická bezpečnost firmy
+      {
+        id: 'ent_rec_sw',
+        name: 'Firma: Recepční PoE+ Switch (VLAN 40 CCTV & Turniket)',
+        short: 'Recepce PoE+ Switch',
+        building: 'ENTERPRISE',
+        pos: [-22, 0, -16],
+        type: 'switch_l2',
+        layers: ['L1', 'L2'],
+        ip: 'Mgmt: 10.10.99.30/24 | PoE+ 802.3at',
+        whatIsIt: 'Reception PoE+ Access Switch (CCNA 1.1.h, 2.1, 5.7) – přístupový switch na vrátnici.',
+        howLayerWorks: 'L1 napájí IP kamery a turniket přes PoE+ po UTP kabelu; L2 izoluje provoz do VLAN 40 a chrání porty přes Port Security.',
+        buildingRole: 'Propojuje vrátného, čipový turniket, 2 PoE kamery a NVR záznamový server.',
+        examTip: 'PoE+ (IEEE 802.3at) dodává až 30 W po kroucené dvoulince (Cat5e/Cat6) – ideální pro IP kamery, VoIP telefony a Wi-Fi AP.'
+      },
+      {
+        id: 'ent_gatekeeper',
+        name: 'Firma: Vrátný PC (Dohled kamer & Registrace návštěv)',
+        short: '👮 Vrátný PC (Recepce)',
+        building: 'ENTERPRISE',
+        person: true,
+        pos: [-22, 0, -10],
+        type: 'person_desk',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: '10.10.40.10/24 (VLAN 40 Security)',
+        whatIsIt: 'Receptionist & Security Guard Workstation (CCNA 5.2 Physical Access Control) – pracoviště vrátného.',
+        howLayerWorks: 'L7 aplikace pro dohled nad kamerami, ovládání turniketu a vydávání jednorázových Wi-Fi přístupů návštěvám (Lucie).',
+        buildingRole: 'Hlídá vstup do budovy. Díky ACL nemá přístup na účetní ERP server.',
+        examTip: 'Fyzická kontrola přístupu (vrátný, turnikety, kamery, zámky serverovny) je nedílnou součástí okruhu CCNA 5.2 Security Program.'
+      },
+      {
+        id: 'ent_turnstile',
+        name: 'Firma: Turniket (RFID Čipová karta + Biometrie)',
+        short: '🚪 Turniket (RFID/Biometrie)',
+        building: 'ENTERPRISE',
+        pos: [-22, 0, -5],
+        type: 'turnstile',
+        layers: ['L1', 'L2', 'L4-7'],
+        ip: '10.10.40.15/24 (PoE + AAA ověření)',
+        whatIsIt: 'Physical Access Control Turnstile – Smart Card & Biometrics (CCNA 5.2 & 5.4) – vstupní turniket firmy.',
+        howLayerWorks: 'L1/L2 PoE napájení + L7 dotaz na přístupový systém (ověří čipovou kartu a otisk prstu).',
+        buildingRole: 'Zabraňuje nepovolaným osobám fyzicky vstoupit do kanceláří a datacentra.',
+        examTip: 'Vícefaktorové ověření (MFA) kombinuje např. něco, co máš (čipová karta), a něco, čím jsi (biometrie – otisk prstu).'
+      },
+      {
+        id: 'ent_cam_1',
+        name: 'Firma: PoE IP Kamera 1 – Recepce & Vchod (VLAN 40)',
+        short: '📹 Kamera 1 (Recepce)',
+        building: 'ENTERPRISE',
+        pos: [-17, 3.1, -6],
+        type: 'camera',
+        layers: ['L1', 'L2', 'L4-7'],
+        ip: '10.10.40.21/24 (VLAN 40 | Port Security)',
+        whatIsIt: 'PoE IP Surveillance Camera (Reception) – dohledová kamera u vchodu firmy.',
+        howLayerWorks: 'L1 napájena přes PoE+, L2 chráněna přes Port Security (zamčená na MAC adresu kamery), L4 posílá UDP video stream na NVR.',
+        buildingRole: 'Sleduje vchod a turniket.',
+        examTip: 'Port Security na přístupovém portu zabrání útočníkovi odpojit kameru a připojit místo ní vlastní notebook.'
+      },
+      {
+        id: 'ent_cam_2',
+        name: 'Firma: PoE IP Kamera 2 – Vstup do Datacentra (VLAN 40)',
+        short: '📹 Kamera 2 (Datacentrum)',
+        building: 'ENTERPRISE',
+        pos: [-17, 3.1, -13],
+        type: 'camera',
+        layers: ['L1', 'L2', 'L4-7'],
+        ip: '10.10.40.22/24 (VLAN 40 | PoE+)',
+        whatIsIt: 'PoE IP Camera (Server Room Door) – kamera hlídající dveře k rackům.',
+        howLayerWorks: 'L1 PoE+ napájení + L2 izolace v VLAN 40 + L4 stream do NVR.',
+        buildingRole: 'Zaznamenává každý fyzický vstup do firemní serverovny.',
+        examTip: 'Oddělení kamer do vlastní VLAN (VLAN 40) brání odposlechu videa z běžné kancelářské sítě.'
+      },
+      {
+        id: 'ent_nvr',
+        name: 'Firma: NVR Server (Záznam firemních kamer – VLAN 40)',
+        short: '💾 NVR Server (CCTV)',
+        building: 'ENTERPRISE',
+        pos: [-17, 0, -19],
+        type: 'server',
+        layers: ['L2', 'L3', 'L4-7'],
+        ip: '10.10.40.50/24 (VLAN 40 | Úložiště videa)',
+        whatIsIt: 'Network Video Recorder (NVR) – server ukládající videozáznam z kamer.',
+        howLayerWorks: 'L4–L7 přijímá UDP video streamy z obou kamer a poskytuje je na monitor vrátného.',
+        buildingRole: 'Uchovává záznamy z bezpečnostních kamer firmy.',
+        examTip: 'Video z kamer používá UDP (RTP/RTSP), protože u živého obrazu je důležitější plynulost než opakování ztraceného paketu.'
+      },
+      // Kanceláře, Wi-Fi & 3 Uživatelé firmy
+      {
+        id: 'ent_acc_sw1',
+        name: 'Firma: Access Switch 1 (802.1Q Trunk, Rapid PVST+, LACP)',
+        short: 'Access SW1 (VLAN/STP)',
+        building: 'ENTERPRISE',
+        pos: [-10, 0, -16],
+        type: 'switch_l2',
+        layers: ['L1', 'L2'],
+        ip: 'Mgmt: 10.10.99.21/24 | LACP & Rapid PVST+',
+        whatIsIt: 'Campus Layer 2 Access Switch 1 (CCNA 2.1–2.5) – přepínač pro kancelářské stanice a VoIP telefony.',
+        howLayerWorks: 'L2: Taguje rámce přes 802.1Q Trunk do Core, spojuje linky přes LACP EtherChannel a chrání síť proti smyčkám pomocí Rapid PVST+ (PortFast + BPDU Guard).',
+        buildingRole: 'Připojuje IP telefon (Voice VLAN 50) a propojuje se s Access SW2.',
+        examTip: 'BPDU Guard na PortFast portu okamžitě vypne port (err-disabled), pokud do něj někdo zapojí neautorizovaný switch.'
+      },
+      {
+        id: 'ent_acc_sw2',
+        name: 'Firma: Access Switch 2 (PoE+ pro Wi-Fi AP & DAI/Snooping)',
+        short: 'Access SW2 (PoE+ / DAI)',
+        building: 'ENTERPRISE',
+        pos: [-3, 0, -16],
+        type: 'switch_l2',
+        layers: ['L1', 'L2'],
+        ip: 'PoE+ 802.3at | DHCP Snooping & DAI',
+        whatIsIt: 'Campus PoE+ Access Switch 2 (CCNA 1.1.h, 5.7) – napájí firemní Wi-Fi Access Pointy a hlídá L2 bezpečnost.',
+        howLayerWorks: 'L1 PoE+ napájení pro AP; L2 DHCP Snooping (blokuje falešné DHCP servery) a Dynamic ARP Inspection (DAI – brání ARP spoofing útokům).',
+        buildingRole: 'Napájí oba firemní Access Pointy (AP 1 a AP 2).',
+        examTip: 'DAI (Dynamic ARP Inspection) vyžaduje zapnutý DHCP Snooping, protože ověřuje ARP pakety proti jeho databázi IP-MAC vazeb.'
+      },
+      {
+        id: 'ent_wlc',
+        name: 'Firma: Wireless LAN Controller (WLC – CAPWAP Řízení)',
+        short: '📡 Firma WLC Kontrolér',
+        building: 'ENTERPRISE',
+        pos: [4, 0, -16],
+        type: 'wlc',
+        layers: ['L2', 'L3', 'L4-7'],
+        ip: '10.10.50.10/24 (CAPWAP UDP 5246/5247)',
+        whatIsIt: 'Enterprise Wireless LAN Controller (CCNA 1.1.e, 2.6–2.9) – centrální řídicí jednotka firemní Wi-Fi.',
+        howLayerWorks: 'L3/L4 udržuje šifrované CAPWAP tunely s AP; L7 řídí SSID sítě (CORP-802.1X a GUEST-PORTAL), roaming a rádiové kanály (1, 6, 11).',
+        buildingRole: 'Spravuje bezdrátovou síť Velké firmy.',
+        examTip: 'CAPWAP používá UDP port 5246 pro řídicí provoz (Control) a UDP port 5247 pro uživatelská data (Data).'
+      },
+      {
+        id: 'ent_ip_phone',
+        name: 'Firma: Cisco IP Telefon (Voice VLAN 50 + PoE + QoS)',
+        short: '☎️ IP Telefon (Voice VLAN)',
+        building: 'ENTERPRISE',
+        pos: [-11, 0, -10],
+        type: 'phone',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: '10.10.50.21/24 (Voice VLAN 50 | DSCP EF)',
+        whatIsIt: 'VoIP Desk Phone with Voice VLAN & QoS (CCNA 1.1.h, 2.1.a, 4.7) – firemní stolní telefon.',
+        howLayerWorks: 'L1 PoE napájení, L2 přes CDP/LLDP zjistí Voice VLAN 50 a oddělí hlas od dat, L3/L4 nastaví QoS prioritu (DSCP EF).',
+        buildingRole: 'Zajišťuje čisté firemní hovory i při vysokém zatížení sítě.',
+        examTip: 'Jeden přístupový port na Cisco switchi může nést současně neoznačený provoz PC (Access VLAN) a označený hlasový provoz (Voice VLAN).'
+      },
+      {
+        id: 'ent_ap1',
+        name: 'Firma: Wi-Fi AP 1 – Kanceláře (Kanál 1 | CORP-802.1X)',
+        short: '📶 Firma AP 1 (Kanál 1)',
+        building: 'ENTERPRISE',
+        pos: [-6, 3.4, -10],
+        type: 'ap',
+        layers: ['L1', 'L2'],
+        ip: 'CAPWAP ➔ WLC | RF Kanál 1 (2.4 & 5 GHz)',
+        whatIsIt: 'Lightweight Access Point 1 (CCNA 1.11 & 2.6) – bezdrátový přístupový bod v kancelářích firmy.',
+        howLayerWorks: 'L1 vysílá na kanálu 1 (2412 MHz); L2 přenáší 802.11 rámce a mapuje SSID na příslušné VLANy.',
+        buildingRole: 'Připojuje zaměstnance (Petr IT Admin, Jana Účetní).',
+        examTip: 'V pásmu 2,4 GHz jsou jedinými třemi nepřekrývajícími se kanály kanály 1, 6 a 11.'
+      },
+      {
+        id: 'ent_ap2',
+        name: 'Firma: Wi-Fi AP 2 – Zasedačka (Kanál 6 | GUEST-PORTAL)',
+        short: '📶 Firma AP 2 (Kanál 6)',
+        building: 'ENTERPRISE',
+        pos: [2, 3.4, -10],
+        type: 'ap',
+        layers: ['L1', 'L2'],
+        ip: 'CAPWAP ➔ WLC | RF Kanál 6 (2.4 & 5 GHz)',
+        whatIsIt: 'Lightweight Access Point 2 – přístupový bod pro zasedací místnost a návštěvy.',
+        howLayerWorks: 'L1 vysílá na kanálu 6 (neruší se s AP 1); L2 směřuje návštěvy do izolované VLAN 99.',
+        buildingRole: 'Připojuje návštěvu Lucii na Guest Wi-Fi.',
+        examTip: 'Lightweight AP neumí fungovat samostatně bez WLC kontroléru – veškerou inteligenci řeší WLC přes CAPWAP tunel.'
+      },
+      {
+        id: 'ent_user_petr',
+        name: 'Firma: Petr (IT Admin) – Mobil & NTB na CORP-802.1X',
+        short: '👨‍💻 Petr (IT Admin • 802.1X)',
+        building: 'ENTERPRISE',
+        person: true,
+        pos: [-8, 0, -5],
+        type: 'person_mobile',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: '10.10.10.11/24 (VLAN 10 IT | WPA3-802.1X + TACACS+)',
+        whatIsIt: 'IT Administrator (WPA3-Enterprise 802.1X + Certifikát + TACACS+) – správce firemní sítě.',
+        howLayerWorks: 'L2/L7: Ověří se klientským certifikátem přes RADIUS; při správě switchů/routerů přes SSH ho autorizuje TACACS+.',
+        buildingRole: 'Má plný administrátorský přístup k celé infrastruktuře firmy i SDN kontroléru.',
+        examTip: 'TACACS+ (TCP 49) šifruje celý paket a odděluje Authentication, Authorization a Accounting – ideální pro správu zařízení.'
+      },
+      {
+        id: 'ent_user_jana',
+        name: 'Firma: Jana (Účetní) – NTB na CORP-802.1X (VLAN 20)',
+        short: '👩‍💼 Jana (Účetní • VLAN 20)',
+        building: 'ENTERPRISE',
+        person: true,
+        pos: [-3, 0, -5],
+        type: 'person_mobile',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: '10.10.20.12/24 (VLAN 20 Finance | ACL ➔ ERP)',
+        whatIsIt: 'Finance User (802.1X + Role-Based VLAN 20 + Extended ACL) – zaměstnankyně účtárny.',
+        howLayerWorks: 'L2 ověření přes RADIUS do VLAN 20 + L3/L4 Extended ACL jí povolí přístup pouze na účetní ERP server.',
+        buildingRole: 'Pracuje s ERP systémem, ale ACL jí blokuje přístup ke kamerám a IT správě.',
+        examTip: 'Extended ACL se umisťují co nejblíže ke zdroji provozu, aby se nežádoucí pakety zahodily hned na začátku cesty.'
+      },
+      {
+        id: 'ent_user_lucie',
+        name: 'Firma: Lucie (Návštěva) – Mobil na GUEST-PORTAL (VLAN 99)',
+        short: '🙋‍♀️ Lucie (Návštěva • Guest)',
+        building: 'ENTERPRISE',
+        person: true,
+        pos: [2, 0, -5],
+        type: 'person_mobile',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: '192.168.99.25/24 (VLAN 99 | Captive Portal)',
+        whatIsIt: 'Guest Wi-Fi Client (Web Captive Portal + Strict Internet-Only ACL) – externí návštěva.',
+        howLayerWorks: 'L2 izolovaná VLAN 99 + L7 Web Captive Portal v DMZ + L3 ACL pustí provoz POUZE na internet (0.0.0.0/0), do firmy nic.',
+        buildingRole: 'Má internet v mobilu, ale nemá žádný přístup do vnitřní sítě firmy.',
+        examTip: 'Guest WLAN se vždy odděluje do samostatné VLAN a filtruje pomocí ACL tak, aby neviděla interní podsítě.'
+      },
+      // Jádro, OSPF, HSRP, Datacentrum & SDN firmy
+      {
+        id: 'ent_core_sw1',
+        name: 'Firma: Core L3 Switch 1 (OSPF Area 0 + HSRP Active)',
+        short: '⚡ Firma Core SW1 (HSRP)',
+        building: 'ENTERPRISE',
+        pos: [-16, 0, -25],
+        type: 'switch_l3',
+        layers: ['L1', 'L2', 'L3'],
+        ip: 'SVI 10.10.x.2 | HSRP VIP: 10.10.x.1',
+        whatIsIt: 'Core / Distribution Layer 3 Switch 1 (CCNA 3.4 OSPF, 3.5 HSRP) – hlavní páteřní přepínač firmy.',
+        howLayerWorks: 'L3 hardwarově směruje mezi VLANami (SVI) a běží na něm OSPF Area 0; spolu s Core SW2 tvoří záložní bránu HSRP.',
+        buildingRole: 'Aktivní výchozí brána (HSRP Active) pro všechny firemní VLANy.',
+        examTip: 'HSRP (Hot Standby Router Protocol) je proprietární protokol Cisca (FHRP) – volí Active a Standby router pomocí nejvyšší priority (výchozí 100).'
+      },
+      {
+        id: 'ent_core_sw2',
+        name: 'Firma: Core L3 Switch 2 (OSPF Area 0 + HSRP Standby)',
+        short: '⚡ Firma Core SW2 (Standby)',
+        building: 'ENTERPRISE',
+        pos: [-8, 0, -25],
+        type: 'switch_l3',
+        layers: ['L1', 'L2', 'L3'],
+        ip: 'SVI 10.10.x.3 | HSRP VIP: 10.10.x.1',
+        whatIsIt: 'Redundant Core L3 Switch 2 (CCNA 2.4 EtherChannel & 3.5 HSRP) – záložní páteřní switch.',
+        howLayerWorks: 'L3 sleduje Hello pakety z Core SW1; při výpadku okamžitě převezme virtuální IP a MAC brány.',
+        buildingRole: 'Zajišťuje nepřetržitý provoz firmy bez jediného bodu selhání.',
+        examTip: 'HSRP Hello pakety se posílají každé 3 sekundy (Hold timer 10 sekund) na multicast adresu 224.0.0.2 (v1) nebo 224.0.0.102 (v2).'
+      },
+      {
+        id: 'ent_ospf_r1',
+        name: 'Firma: OSPF Router R1 (Area 0 – DR / Router-ID 1.1.1.1)',
+        short: 'OSPF R1 (Area 0 DR)',
+        building: 'ENTERPRISE',
+        pos: [-23, 0, -32],
+        type: 'router',
+        layers: ['L3'],
+        ip: 'Router-ID: 1.1.1.1 | OSPF Area 0 (AD 110)',
+        whatIsIt: 'Single-Area OSPFv2 Designated Router (CCNA 3.1–3.4) – dynamický směrovač firmy.',
+        howLayerWorks: 'L3 (IP protokol 89): Navazuje OSPF sousedství, vyměňuje LSA databázi a počítá nejkratší cestu podle šířky pásma (Cost).',
+        buildingRole: 'Propojuje firemní jádro s hraničním firewallem a datacentrem.',
+        examTip: 'OSPF Router ID se volí v pořadí: 1. ručně příkazem router-id, 2. nejvyšší IP na Loopback rozhraní, 3. nejvyšší IP na aktivním fyzickém rozhraní.'
+      },
+      {
+        id: 'ent_services',
+        name: 'Firma: AAA (RADIUS/TACACS+), DHCP Relay, DNS, NTP & Syslog',
+        short: '🔐 AAA / DHCP / DNS / Syslog',
+        building: 'ENTERPRISE',
+        pos: [2, 0, -25],
+        type: 'server',
+        layers: ['L3', 'L4-7'],
+        ip: '10.10.60.10/24 (RADIUS 1812, TACACS+ 49, Syslog 514)',
+        whatIsIt: 'Core IP & AAA Security Services Server (CCNA 4.2–4.6, 5.8) – centrální služby firmy.',
+        howLayerWorks: 'L4–L7: Přiděluje IP (DHCP přes ip helper-address), překládá domény (DNS), drží čas (NTP), sbírá logy (Syslog 0–7) a ověřuje uživatele (AAA).',
+        buildingRole: 'Bez tohoto serveru by nefungovalo přihlašování na Wi-Fi ani přidělování IP adres.',
+        examTip: 'DHCP Discover je broadcast – aby prošel přes router do jiné sítě, musí být na rozhraní routeru nastaven příkaz ip helper-address.'
+      },
+      {
+        id: 'ent_dc_spine',
+        name: 'Firma: DC Spine & Leaf Fabric (100G Datacentrum)',
+        short: '🏢 DC Spine-Leaf Fabric',
+        building: 'ENTERPRISE',
+        pos: [-12, 0, -36],
+        type: 'switch_l3',
+        layers: ['L1', 'L2', 'L3'],
+        ip: 'Clos Spine-Leaf ECMP | 40/100G Optika',
+        whatIsIt: 'Data Center Spine-Leaf Architecture (CCNA 1.2.c) – moderní vysokorychlostní síť datacentra.',
+        howLayerWorks: 'L3 ECMP: Každý Leaf switch je připojen ke každému Spine switchi (nikdy se ale nepropojují Spine mezi sebou!).',
+        buildingRole: 'Zaručuje minimální a předvídatelnou latenci pro firemní databáze a virtualizaci.',
+        examTip: 'V architektuře Spine-Leaf je každý server od jakéhokoli jiného serveru vzdálen přesně na 2 skoky (Leaf → Spine → Leaf).'
+      },
+      {
+        id: 'ent_dc_servers',
+        name: 'Firma: Datacentrum Servery (Hypervisor VM, VRF & ERP)',
+        short: '🖥️ Hypervisor VM & ERP',
+        building: 'ENTERPRISE',
+        pos: [-3, 0, -36],
+        type: 'server_rack',
+        layers: ['L2', 'L3', 'L4-7'],
+        ip: '10.10.200.10/24 (VM, Kontejnery, VRF, ERP SQL)',
+        whatIsIt: 'Server Virtualization, Containers, VRF & Enterprise ERP (CCNA 1.1.g & 1.12) – výpočetní jádro firmy.',
+        howLayerWorks: 'L2 virtuální switche (vSwitch), L3 VRF (oddělené routovací tabulky v jednom prvku) a L7 aplikace ERP.',
+        buildingRole: 'Hostuje účetnictví, databáze a firemní aplikace dostupné pro Janu i pro pobočku SMB přes IPsec VPN.',
+        examTip: 'VRF (Virtual Routing and Forwarding) umožňuje mít na jednom fyzickém routeru více zcela oddělených směrovacích tabulek.'
+      },
+      {
+        id: 'ent_sdn_ai',
+        name: 'Firma: SDN DNA Center, REST API, JSON, Ansible & AI/ML',
+        short: '🤖 SDN DNA Center & API',
+        building: 'ENTERPRISE',
+        pos: [6, 0, -36],
+        type: 'sdn',
+        layers: ['L3', 'L4-7'],
+        ip: 'Control Plane | REST CRUD (GET/POST/PUT/DELETE) ➔ JSON',
+        whatIsIt: 'Controller-Based SDN, Northbound/Southbound APIs, REST, JSON, Ansible & AI/ML (CCNA 6.1–6.7).',
+        howLayerWorks: 'Odděluje Control Plane (v kontroléru) od Data Plane (v hardwaru). Northbound REST API přijímá JSON; Southbound API (NETCONF) konfiguruje switche.',
+        buildingRole: 'Centrálně automatizuje celou Velkou firmu a pomocí prediktivní AI hlídá zdraví sítě.',
+        examTip: 'CRUD operace v REST API odpovídají HTTP metodám: Create = POST, Read = GET, Update = PUT/PATCH, Delete = DELETE.'
+      },
+
+      // =======================================================================
+      // OBJEKT B: STŘEDNÍ ŠKOLA (CAMPUS & 2 IT UČEBNY) – x: [-36 .. +12], z: [6 .. 44]
+      // =======================================================================
+      {
+        id: 'sch_core_gw',
+        name: 'Škola: Školní Firewall & Core L3 Switch (Inter-VLAN + ACL)',
+        short: '🏫 Školní Core L3 & FW',
+        building: 'SCHOOL',
+        pos: [-30, 0, 14],
+        type: 'switch_l3',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: 'NAT ➔ ISP 1 | VLAN 10 Učitelé, VLAN 20 Žáci, VLAN 99 Host',
+        whatIsIt: 'School Border Firewall & Core Layer 3 Switch (Inter-VLAN Routing + Extended ACL) – mozek školní sítě.',
+        howLayerWorks: 'L3 směruje mezi školními VLANami přes SVI rozhraní a pomocí přísných Extended ACL zakazuje studentům (VLAN 20) přístup na servery učitelů a Bakaláře!',
+        buildingRole: 'Hlavní brána školy do internetu a bezpečnostní bariéra mezi studenty, učiteli a školní administrativou.',
+        examTip: 'Inter-VLAN routing na L3 switchi probíhá přes virtuální rozhraní SVI (interface vlan 10, interface vlan 20) a vyžaduje příkaz ip routing.'
+      },
+      {
+        id: 'sch_server',
+        name: 'Škola: Školní Server (Bakaláři IS, RADIUS 802.1X, DHCP/DNS)',
+        short: '🖥️ Školní Server (Bakaláři/RADIUS)',
+        building: 'SCHOOL',
+        pos: [-30, 0, 23],
+        type: 'server_rack',
+        layers: ['L3', 'L4-7'],
+        ip: '10.20.5.10/24 (VLAN 5 Servery | RADIUS UDP 1812)',
+        whatIsIt: 'School Identity & Information System Server (RADIUS 802.1X, DHCP, DNS, Bakaláři) – centrální školní server.',
+        howLayerWorks: 'L7: Ověřuje školní účty učitelů a žáků přes 802.1X RADIUS (automaticky přidělí VLAN 10 učiteli a VLAN 20 studentovi) a hostuje školní systém.',
+        buildingRole: 'Řídí přihlašování všech 3 učitelů a 10 studentů do školní sítě a Wi-Fi.',
+        examTip: 'Dynamické přiřazení VLAN přes RADIUS (802.1X) zařadí uživatele do správné VLAN podle jeho jména a hesla bez ohledu na to, do jaké zásuvky nebo AP se připojí.'
+      },
+      {
+        id: 'sch_wlc',
+        name: 'Škola: Školní WLC Kontrolér (3 SSID: Učitelé, Studenti, Host)',
+        short: '📡 Školní WLC Kontrolér',
+        building: 'SCHOOL',
+        pos: [-30, 0, 31],
+        type: 'wlc',
+        layers: ['L2', 'L3', 'L4-7'],
+        ip: '10.20.50.10/24 (CAPWAP | SKOLA-UCITELE / STUDENTI / HOST)',
+        whatIsIt: 'School Wireless LAN Controller – centrální bezdrátový kontrolér pro celou budovu školy.',
+        howLayerWorks: 'L3/L4 CAPWAP tunely ke 4 školním AP; L7 vysílá 3 oddělené Wi-Fi sítě s různým zabezpečením a rychlostními limity.',
+        buildingRole: 'Pokrývá obě IT učebny, sborovnu i chodbu školy stabilní Wi-Fi sítí.',
+        examTip: 'Jeden WLC dokáže přes stejné fyzické Access Pointy vysílat více SSID současně, přičemž každé SSID je svázáno s jinou VLAN.'
+      },
+      // Školní vrátnice, turniket a kamery
+      {
+        id: 'sch_porter',
+        name: 'Škola: Školní Vrátnice & Školník PC (Dohled kamer)',
+        short: '👮 Školní Vrátnice PC',
+        building: 'SCHOOL',
+        person: true,
+        pos: [-22, 0, 12],
+        type: 'person_desk',
+        layers: ['L1', 'L2', 'L4-7'],
+        ip: '10.20.40.10/24 (VLAN 40 Školní bezpečnost)',
+        whatIsIt: 'School Reception & Caretaker Workstation – pracoviště na vrátnici školy.',
+        howLayerWorks: 'L7 dohledový software sledující vstupy do školy, čipový turniket a školní PoE kamery.',
+        buildingRole: 'Zajišťuje bezpečnost žáků a kontrolu návštěv ve škole.',
+        examTip: 'Oddělení školní vrátnice a kamer do VLAN 40 brání studentům v zásahu do bezpečnostních systémů.'
+      },
+      {
+        id: 'sch_turnstile',
+        name: 'Škola: Čipový Turniket u vchodu (ISIC / Čipová karta)',
+        short: '🚪 Školní Turniket (ISIC)',
+        building: 'SCHOOL',
+        pos: [-22, 0, 18],
+        type: 'turnstile',
+        layers: ['L1', 'L2', 'L4-7'],
+        ip: '10.20.40.15/24 (PoE napájení)',
+        whatIsIt: 'School Smart-Card Access Turnstile – vstupní turniket na studentské průkazy ISIC.',
+        howLayerWorks: 'L1 PoE napájení ze školního switche + L7 ověření platnosti čipu ISIC.',
+        buildingRole: 'Pouští do školy jen studenty, učitele a registrované návštěvy.',
+        examTip: 'PoE umožňuje umístit čtečku karet i tam, kde není elektrická zásuvka.'
+      },
+      {
+        id: 'sch_cam_hall',
+        name: 'Škola: PoE IP Kamera – Hlavní chodba & Šatny (VLAN 40)',
+        short: '📹 Školní Kamera (Chodba)',
+        building: 'SCHOOL',
+        pos: [-22, 3.1, 24],
+        type: 'camera',
+        layers: ['L1', 'L2', 'L4-7'],
+        ip: '10.20.40.21/24 (VLAN 40 | PoE+)',
+        whatIsIt: 'School PoE IP Surveillance Camera – bezpečnostní kamera na školní chodbě.',
+        howLayerWorks: 'L1 PoE+ napájení + L2 Port Security + L4 video stream na vrátnici.',
+        buildingRole: 'Monitoruje hlavní chodbu školy.',
+        examTip: 'Port Security s režimem Violation Shutdown chrání port před neoprávněným připojením.'
+      },
+      // IT UČEBNA 1 (Cisco Lab)
+      {
+        id: 'sch_lab1_sw',
+        name: 'Škola – IT Učebna 1: Učebnový Switch L2 (Cisco Lab VLAN)',
+        short: 'IT Učebna 1 Switch (VLAN)',
+        building: 'SCHOOL',
+        pos: [-12, 0, 14],
+        type: 'switch_l2',
+        layers: ['L1', 'L2'],
+        ip: '802.1Q Trunk ➔ Školní Core | PortFast & BPDU Guard',
+        whatIsIt: 'Classroom 1 Layer 2 Access Switch – přepínač v první počítačové učebně.',
+        howLayerWorks: 'L2: Odděluje učitelskou katedru (VLAN 10) od studentských PC (VLAN 20) na jednom switchi pomocí Access portů a 802.1Q Trunku nahoru do Core.',
+        buildingRole: 'Obsluhuje výuku sítí v IT Učebně 1.',
+        examTip: 'Access port patří vždy do jedné datové VLAN (plus volitelně jedné Voice VLAN); Trunk port přenáší mnoho VLAN najednou.'
+      },
+      {
+        id: 'sch_teacher_1',
+        name: 'Učitel 1: Mgr. Novák (Katedra IT Učebna 1 – VLAN 10)',
+        short: '👨‍🏫 Mgr. Novák (Učitel 1)',
+        building: 'SCHOOL',
+        person: true,
+        pos: [-14, 0, 20],
+        type: 'person_desk',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: '10.20.10.11/24 (VLAN 10 Učitelé | SKOLA-UCITELE)',
+        whatIsIt: 'Teacher 1 Workstation & Wi-Fi (VLAN 10) – učitel informatiky a sítí v IT Učebně 1.',
+        howLayerWorks: 'L2 zařazen do VLAN 10 (pevná katedra i Wi-Fi SKOLA-UCITELE); L3 ACL mu povoluje přístup na školní server Bakaláři i správu labu.',
+        buildingRole: 'Vede výuku v IT Učebně 1 a zapisuje známky do školního systému.',
+        examTip: 'Díky ACL v Core L3 switchi mají učitelé z VLAN 10 plný přístup na školní servery, zatímco studenti z VLAN 20 jsou blokováni.'
+      },
+      {
+        id: 'sch_ap_lab1',
+        name: 'Škola: Wi-Fi AP 1 – IT Učebna 1 (Kanál 1)',
+        short: '📶 Školní AP 1 (Učebna 1)',
+        building: 'SCHOOL',
+        pos: [-9, 3.4, 18],
+        type: 'ap',
+        layers: ['L1', 'L2'],
+        ip: 'CAPWAP ➔ Školní WLC | RF Kanál 1',
+        whatIsIt: 'School Wireless AP 1 (Classroom 1) – přístupový bod pro první učebnu.',
+        howLayerWorks: 'L1 vysílá na kanálu 1; L2 obsluhuje studentské notebooky a mobily.',
+        buildingRole: 'Pokrývá IT Učebnu 1 bezdrátovým signálem.',
+        examTip: 'Vysoká hustota studentů v učebně vyžaduje moderní standard Wi-Fi 6 (802.11ax) s technologií OFDMA.'
+      },
+      {
+        id: 'sch_students_lab1',
+        name: 'Studenti 1–5 (IT Učebna 1 – VLAN 20 & SKOLA-STUDENTI)',
+        short: '🎓 Studenti 1–5 (IT Učebna 1)',
+        building: 'SCHOOL',
+        person: true,
+        pos: [-10, 0, 24],
+        type: 'student_group_5',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: '10.20.20.101–105/24 (VLAN 20 Studenti | 802.1X)',
+        whatIsIt: 'Students 1–5 in IT Lab 1 (PCs + Mobiles on VLAN 20) – 5 žáků pracujících na síťových úlohách.',
+        howLayerWorks: 'L2 ověření školním účtem přes 802.1X RADIUS do VLAN 20; L3 ACL je pustí na internet a výukové materiály, ale zablokuje jim učitelskou síť VLAN 10.',
+        buildingRole: 'První polovina třídy v IT Učebně 1 (5 studentů s PC a mobily).',
+        examTip: '802.1X vyžaduje 3 role: Supplicant (studentův PC/mobil), Authenticator (switch nebo WLC) a Authentication Server (RADIUS).'
+      },
+      // IT UČEBNA 2 (PC Lab) + Učitelé 2 a 3 + Studenti 6–10
+      {
+        id: 'sch_lab2_sw',
+        name: 'Škola – IT Učebna 2: Učebnový Switch L2 + Síťová tiskárna',
+        short: 'IT Učebna 2 Switch & Tiskárna',
+        building: 'SCHOOL',
+        pos: [1, 0, 14],
+        type: 'switch_l2',
+        layers: ['L1', 'L2'],
+        ip: 'VLAN 20 Studenti + VLAN 10 Učitelé | DHCP Snooping',
+        whatIsIt: 'Classroom 2 Layer 2 Access Switch & Network Printer – přepínač ve druhé počítačové učebně.',
+        howLayerWorks: 'L2 přepíná rámce v IT Učebně 2 a přes DHCP Snooping brání studentům spustit na notebooku falešný DHCP server.',
+        buildingRole: 'Obsluhuje IT Učebnu 2 a sdílenou síťovou tiskárnu.',
+        examTip: 'DHCP Snooping rozděluje porty na Trusted (vedoucí k pravému DHCP serveru) a Untrusted (klientské zásuvky ve třídě).'
+      },
+      {
+        id: 'sch_teacher_2',
+        name: 'Učitel 2: Ing. Dvořáková (IT Učebna 2 – SKOLA-UCITELE)',
+        short: '👩‍🏫 Ing. Dvořáková (Učitel 2)',
+        building: 'SCHOOL',
+        person: true,
+        pos: [-1, 0, 20],
+        type: 'person_desk',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: '10.20.10.12/24 (VLAN 10 Učitelé | WPA2/WPA3-Enterprise)',
+        whatIsIt: 'Teacher 2 in IT Lab 2 (VLAN 10) – vyučující v druhé počítačové učebně.',
+        howLayerWorks: 'L2 připojena přes 802.1X do VLAN 10; L7 tiskne zadání testů na učebnové tiskárně a zapisuje do Bakalářů.',
+        buildingRole: 'Vede výuku v IT Učebně 2.',
+        examTip: 'WPA3-Enterprise používá šifrování AES-GCMP a chrání i řídicí rámce pomocí Protected Management Frames (PMF).'
+      },
+      {
+        id: 'sch_ap_lab2',
+        name: 'Škola: Wi-Fi AP 2 – IT Učebna 2 (Kanál 6)',
+        short: '📶 Školní AP 2 (Učebna 2)',
+        building: 'SCHOOL',
+        pos: [4, 3.4, 18],
+        type: 'ap',
+        layers: ['L1', 'L2'],
+        ip: 'CAPWAP ➔ Školní WLC | RF Kanál 6',
+        whatIsIt: 'School Wireless AP 2 (Classroom 2) – přístupový bod pro druhou učebnu.',
+        howLayerWorks: 'L1 vysílá na kanálu 6; L2 spojuje studenty a učitele ve druhé učebně.',
+        buildingRole: 'Pokrývá IT Učebnu 2 bezdrátovou sítí.',
+        examTip: 'Správné rozmístění kanálů 1 – 6 – 11 minimalizuje vzájemné rušení (Co-Channel Interference) mezi sousedními učebnami.'
+      },
+      {
+        id: 'sch_students_lab2',
+        name: 'Studenti 6–10 (IT Učebna 2 – VLAN 20 & SKOLA-STUDENTI)',
+        short: '🎓 Studenti 6–10 (IT Učebna 2)',
+        building: 'SCHOOL',
+        person: true,
+        pos: [3, 0, 24],
+        type: 'student_group_5',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: '10.20.20.106–110/24 (VLAN 20 Studenti | 802.1X)',
+        whatIsIt: 'Students 6–10 in IT Lab 2 (PCs + Mobiles on VLAN 20) – dalších 5 žáků v druhé učebně.',
+        howLayerWorks: 'L2 připojeni na AP 2 / Switch 2 ve VLAN 20; L3/L4 mají přístup na internet přes školní NAT/PAT.',
+        buildingRole: 'Druhá polovina třídy v IT Učebně 2 (celkem tedy 10 studentů ve škole).',
+        examTip: 'Všech 10 studentů sdílí stejnou podsíť VLAN 20 (10.20.20.0/24), takže mezi sebou komunikují na L2/L3, ale do VLAN 10 (učitelé) je ACL nepustí.'
+      },
+      // Sborovna & Chodba Wi-Fi (Učitel 3 + Host)
+      {
+        id: 'sch_ap_staff_hall',
+        name: 'Škola: Wi-Fi AP 3 & AP 4 – Sborovna & Chodba (Kanál 11)',
+        short: '📶 Školní AP 3–4 (Sborovna/Chodba)',
+        building: 'SCHOOL',
+        pos: [-6, 3.4, 31],
+        type: 'ap',
+        layers: ['L1', 'L2'],
+        ip: 'CAPWAP ➔ WLC | RF Kanál 11 | Roaming',
+        whatIsIt: 'School Wireless AP 3 & AP 4 (Staffroom & Hallway) – přístupové body pro sborovnu a chodbu.',
+        howLayerWorks: 'L1 vysílají na kanálu 11; L2 zajišťují plynulý Wi-Fi roaming, když učitelé a studenti přecházejí mezi učebnami a sborovnou.',
+        buildingRole: 'Pokrývá sborovnu, chodbu a návštěvní zónu školy.',
+        examTip: 'Při Layer 2 roamingu mezi dvěma AP řízenými stejným WLC si klient zachová svou původní IP adresu bez přerušení hovoru.'
+      },
+      {
+        id: 'sch_teacher_3_guest',
+        name: 'Učitel 3: Mgr. Svoboda (Sborovna VLAN 10) & Školní Host (VLAN 99)',
+        short: '👨‍🏫 Mgr. Svoboda (Učitel 3) + Host',
+        building: 'SCHOOL',
+        person: true,
+        pos: [-1, 0, 32],
+        type: 'person_mobile',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: 'Učitel: 10.20.10.13 (VLAN 10) | Host: 192.168.199.15 (VLAN 99)',
+        whatIsIt: 'Teacher 3 in Staffroom (SKOLA-UCITELE) & School Visitor (SKOLA-HOST Captive Portal).',
+        howLayerWorks: 'L2/L7: Mgr. Svoboda je ověřen na SKOLA-UCITELE (VLAN 10); školní host (rodič/inspekce) je izolován na SKOLA-HOST (VLAN 99) jen s přístupem na internet.',
+        buildingRole: 'Kompletuje 3 učitele ve škole a ukazuje izolaci hostů ve školním prostředí.',
+        examTip: 'Správná segmentace sítě (VLAN + ACL) je klíčová v každé škole i firmě.'
+      },
+
+      // =======================================================================
+      // OBJEKT C: MENŠÍ FIRMIČKA (SMB POBOČKA) – x: [18 .. 44], z: [-36 .. -4]
+      // =======================================================================
+      {
+        id: 'smb_router',
+        name: 'Menší firma: SMB Router (Router-on-a-Stick + IPsec VPN do HQ)',
+        short: '🏪 SMB Router (ROAS + VPN)',
+        building: 'SMB',
+        pos: [22, 0, -28],
+        type: 'router',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: 'WAN: 192.0.2.10 | Subif: g0/1.10 & g0/1.20 | IPsec ➔ Firma',
+        whatIsIt: 'Small Business Router-on-a-Stick & Site-to-Site IPsec VPN (CCNA 2.1.c & 5.5) – hlavní směrovač menší firmy.',
+        howLayerWorks: 'L2/L3: Router-on-a-Stick používá 802.1Q subinterfaces (encapsulation dot1Q) pro směrování mezi VLANami; zároveň udržuje šifrovaný IPsec VPN tunel do Velké firmy.',
+        buildingRole: 'Propojuje menší pobočku s internetem (ISP 2) i bezpečně s centrálou Velké firmy.',
+        examTip: 'Router-on-a-Stick (ROAS) směruje mezi více VLANami po jediném fyzickém kabelu rozděleném na virtuální podrozhraní (subinterfaces).'
+      },
+      {
+        id: 'smb_switch',
+        name: 'Menší firma: Hlavní PoE Switch (VLAN 10 Data & VLAN 50 Voice)',
+        short: 'SMB PoE Switch (L2)',
+        building: 'SMB',
+        pos: [30, 0, -24],
+        type: 'switch_l2',
+        layers: ['L1', 'L2'],
+        ip: '192.168.50.2/24 | 802.1Q Trunk ➔ SMB Router',
+        whatIsIt: 'Small Business PoE Access Switch – centrální přepínač malé kanceláře.',
+        howLayerWorks: 'L1 napájí VoIP telefon a Wi-Fi AP přes PoE; L2 přepíná provoz PC, tiskárny a lokálního NAS serveru.',
+        buildingRole: 'Páteř lokální sítě v menší firmičce.',
+        examTip: 'V menší firmě často stačí jeden PoE switch a jeden router (Router-on-a-Stick), zatímco velký kampus používá vícevrstvou architekturu Core/Distribution/Access.'
+      },
+      {
+        id: 'smb_ap_users',
+        name: 'Menší firma: Wi-Fi AP (SMB-OFFICE), PC, VoIP Telefon & NAS',
+        short: '💼 SMB Tým (2 PC, Mobil, VoIP, NAS)',
+        building: 'SMB',
+        person: true,
+        pos: [34, 0, -14],
+        type: 'person_desk',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: '192.168.50.10–30/24 (WPA2-PSK / NAS / VoIP)',
+        whatIsIt: 'SMB Office Workstations, VoIP Phone, Local NAS & Wi-Fi AP (WPA2-PSK) – kompletní vybavení malé kanceláře.',
+        howLayerWorks: 'L1/L2 připojeno přes switch a Wi-Fi AP; L3/L4 komunikuje s lokálním NAS i přes IPsec VPN tunel do ERP serveru ve Velké firmě.',
+        buildingRole: 'Ukazuje typickou síť malé pobočky nebo startupu o 3–5 lidech.',
+        examTip: 'U menší sítě se často používá WPA2/WPA3-PSK (sdílené heslo), zatímco velké firmy a školy nasazují 802.1X Enterprise s RADIUS serverem.'
+      },
+
+      // =======================================================================
+      // OBJEKT D: RODINNÝ DŮM (SOHO / DOMÁCÍ SÍŤ) – x: [18 .. 44], z: [8 .. 38]
+      // =======================================================================
+      {
+        id: 'home_ont',
+        name: 'Dům: Optický ONT Převodník (FTTH Přípojka od ISP 2)',
+        short: '🔌 Optický ONT (FTTH)',
+        building: 'HOME',
+        pos: [22, 0, 14],
+        type: 'switch_l2',
+        layers: ['L1', 'L2'],
+        ip: 'Optické vlákno SMF ➔ Ethernet RJ45 (WAN)',
+        whatIsIt: 'Optical Network Terminal (ONT) – koncový převodník optického internetu v rodinném domě.',
+        howLayerWorks: 'L1 (Fyzická vrstva): Převádí světelné pulzy z optického vlákna od poskytovatele (ISP 2) na elektrický signál v metalickém kabelu UTP (RJ45).',
+        buildingRole: 'Vstupní bod internetu do rodinného domu.',
+        examTip: 'ONT pracuje na vrstvě L1/L2 – samotné směrování a překlad adres (NAT) dělá až domácí Wi-Fi router za ním.'
+      },
+      {
+        id: 'home_router',
+        name: 'Dům: Domácí Wi-Fi Router (SOHO: Router + Switch + AP + NAT)',
+        short: '🏠 Domácí Wi-Fi Router (SOHO)',
+        building: 'HOME',
+        pos: [29, 0, 20],
+        type: 'soho',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: 'WAN: Veřejná/ISP IP | LAN: 192.168.1.1/24 (NAT/PAT + DHCP)',
+        whatIsIt: 'SOHO All-in-One Wireless Router (CCNA 1.2.e Small Office / Home Office) – domácí kombinovaný router.',
+        howLayerWorks: 'Spojuje 4 funkce v jedné krabičce: L3 Router + NAT/PAT, L2 4portový Switch, L1/L2 Wi-Fi Access Point (DOMA-WIFI) a L7 DHCP/DNS server.',
+        buildingRole: 'Srdce domácí sítě – přiděluje IP adresy přes DHCP a přes NAT/PAT pouští celou rodinu na internet.',
+        examTip: 'V zkoušce CCNA (okruh 1.2.e) je SOHO typickým příkladem zařízení, které v jednom šasi integruje router, switch, firewall i Wi-Fi AP.'
+      },
+      {
+        id: 'home_devices',
+        name: 'Dům: Herní/Pracovní PC (Cat6), Domácí NAS, TV & Mobil',
+        short: '🏡 Rodina (PC Cat6, NAS, TV, Mobil)',
+        building: 'HOME',
+        person: true,
+        pos: [35, 0, 29],
+        type: 'person_mobile',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        ip: '192.168.1.10–50/24 (DHCP | WPA2/WPA3-PSK)',
+        whatIsIt: 'Home Network Clients (Wired PC, Home Assistant NAS, Smart TV & Smartphone) – koncová zařízení v domácnosti.',
+        howLayerWorks: 'L1/L2: Stolní PC a domácí NAS jsou připojené kabelem Cat6 (plný duplex bez rušení), mobil a TV jedou přes Wi-Fi (WPA2/WPA3-PSK).',
+        buildingRole: 'Ukazuje rozdíl mezi domácí sítí (jedna plochá podsíť 192.168.1.0/24) a segmentovanou podnikovou/školní sítí.',
+        examTip: 'Domácí síť obvykle nepoužívá VLANy ani dynamické směrovací protokoly (OSPF) – vystačí si se statickou Default Route (0.0.0.0/0) na ISP a NAT/PAT.'
+      }
+    ];
+
+    // =========================================================================
+    // 2. KABELY, OPTIKA, WI-FI VLNY A IPSEC TUNELY MEZI VŠEMI 5 ZÓNAMI
+    // =========================================================================
+    const LINKS_DATA = [
+      // Objekt E: Vnější svět (Internet & ISP)
+      { from: 'internet_cloud', to: 'isp_backbone_1', type: 'fiber_smf', layers: ['L1', 'L3'] },
+      { from: 'internet_cloud', to: 'isp_backbone_2', type: 'fiber_smf', layers: ['L1', 'L3'] },
+      { from: 'internet_cloud', to: 'public_cloud', type: 'fiber_smf', layers: ['L3', 'L4-7'] },
+      { from: 'internet_cloud', to: 'public_dns_ntp', type: 'fiber_smf', layers: ['L3', 'L4-7'] },
+
+      // Připojení všech 4 budov zvenku (OUTSIDE -> INSIDE)
+      { from: 'isp_backbone_1', to: 'ent_edge_router', type: 'fiber_smf', layers: ['L1', 'L2', 'L3'] },
+      { from: 'isp_backbone_2', to: 'ent_edge_router', type: 'fiber_smf', layers: ['L1', 'L3'] },
+      { from: 'isp_backbone_1', to: 'sch_core_gw', type: 'fiber_smf', layers: ['L1', 'L2', 'L3'] },
+      { from: 'isp_backbone_2', to: 'smb_router', type: 'fiber_smf', layers: ['L1', 'L3'] },
+      { from: 'isp_backbone_2', to: 'home_ont', type: 'fiber_smf', layers: ['L1', 'L2'] },
+
+      // Šifrovaný IPsec Site-to-Site VPN tunel mezi Velkou firmou a Menší firmičkou
+      { from: 'ent_vpn_gw', to: 'smb_router', type: 'vpn_tunnel', layers: ['L3', 'L4-7'] },
+
+      // Objekt A: Velká firma (Enterprise HQ)
+      { from: 'ent_edge_router', to: 'ent_ngfw', type: 'fiber_mmf', layers: ['L1', 'L3', 'L4-7'] },
+      { from: 'ent_ngfw', to: 'ent_vpn_gw', type: 'fiber_mmf', layers: ['L3', 'L4-7'] },
+      { from: 'ent_ngfw', to: 'ent_dmz_server', type: 'copper', layers: ['L2', 'L3', 'L4-7'] },
+      { from: 'ent_ngfw', to: 'ent_ospf_r1', type: 'fiber_mmf', layers: ['L1', 'L3'] },
+      { from: 'ent_ospf_r1', to: 'ent_core_sw1', type: 'fiber_mmf', layers: ['L1', 'L3'] },
+      { from: 'ent_ospf_r1', to: 'ent_core_sw2', type: 'fiber_mmf', layers: ['L1', 'L3'] },
+      { from: 'ent_core_sw1', to: 'ent_core_sw2', type: 'etherchannel', layers: ['L1', 'L2', 'L3'] },
+      { from: 'ent_core_sw2', to: 'ent_services', type: 'copper', layers: ['L3', 'L4-7'] },
+      { from: 'ent_core_sw1', to: 'ent_dc_spine', type: 'fiber_mmf', layers: ['L1', 'L3'] },
+      { from: 'ent_dc_spine', to: 'ent_dc_servers', type: 'fiber_mmf', layers: ['L1', 'L2', 'L3'] },
+      { from: 'ent_sdn_ai', to: 'ent_core_sw2', type: 'sdn_api', layers: ['L3', 'L4-7'] },
+      { from: 'ent_sdn_ai', to: 'ent_dc_spine', type: 'sdn_api', layers: ['L4-7'] },
+
+      // Recepce & Kamery firmy
+      { from: 'ent_core_sw1', to: 'ent_rec_sw', type: 'fiber_mmf', layers: ['L1', 'L2'] },
+      { from: 'ent_rec_sw', to: 'ent_gatekeeper', type: 'copper', layers: ['L1', 'L2', 'L4-7'] },
+      { from: 'ent_rec_sw', to: 'ent_turnstile', type: 'poe', layers: ['L1', 'L2', 'L4-7'] },
+      { from: 'ent_rec_sw', to: 'ent_cam_1', type: 'poe', layers: ['L1', 'L2', 'L4-7'] },
+      { from: 'ent_rec_sw', to: 'ent_cam_2', type: 'poe', layers: ['L1', 'L2', 'L4-7'] },
+      { from: 'ent_rec_sw', to: 'ent_nvr', type: 'copper', layers: ['L2', 'L4-7'] },
+
+      // Kanceláře, Wi-Fi & Lidé firmy
+      { from: 'ent_core_sw1', to: 'ent_acc_sw1', type: 'fiber_mmf', layers: ['L1', 'L2'] },
+      { from: 'ent_core_sw2', to: 'ent_acc_sw2', type: 'fiber_mmf', layers: ['L1', 'L2'] },
+      { from: 'ent_acc_sw1', to: 'ent_acc_sw2', type: 'etherchannel', layers: ['L1', 'L2'] },
+      { from: 'ent_acc_sw1', to: 'ent_ip_phone', type: 'poe', layers: ['L1', 'L2', 'L4-7'] },
+      { from: 'ent_acc_sw2', to: 'ent_wlc', type: 'etherchannel', layers: ['L2', 'L3'] },
+      { from: 'ent_acc_sw2', to: 'ent_ap1', type: 'poe', layers: ['L1', 'L2'] },
+      { from: 'ent_acc_sw2', to: 'ent_ap2', type: 'poe', layers: ['L1', 'L2'] },
+      { from: 'ent_ap1', to: 'ent_user_petr', type: 'wifi', layers: ['L1', 'L2'] },
+      { from: 'ent_ap1', to: 'ent_user_jana', type: 'wifi', layers: ['L1', 'L2'] },
+      { from: 'ent_ap2', to: 'ent_user_lucie', type: 'wifi', layers: ['L1', 'L2'] },
+
+      // Objekt B: Střední škola
+      { from: 'sch_core_gw', to: 'sch_server', type: 'fiber_mmf', layers: ['L1', 'L3', 'L4-7'] },
+      { from: 'sch_core_gw', to: 'sch_wlc', type: 'etherchannel', layers: ['L2', 'L3'] },
+      { from: 'sch_core_gw', to: 'sch_porter', type: 'copper', layers: ['L1', 'L2', 'L4-7'] },
+      { from: 'sch_porter', to: 'sch_turnstile', type: 'poe', layers: ['L1', 'L2'] },
+      { from: 'sch_porter', to: 'sch_cam_hall', type: 'poe', layers: ['L1', 'L2', 'L4-7'] },
+      { from: 'sch_core_gw', to: 'sch_lab1_sw', type: 'fiber_mmf', layers: ['L1', 'L2'] },
+      { from: 'sch_core_gw', to: 'sch_lab2_sw', type: 'fiber_mmf', layers: ['L1', 'L2'] },
+      { from: 'sch_lab1_sw', to: 'sch_teacher_1', type: 'copper', layers: ['L1', 'L2'] },
+      { from: 'sch_lab1_sw', to: 'sch_ap_lab1', type: 'poe', layers: ['L1', 'L2'] },
+      { from: 'sch_lab1_sw', to: 'sch_students_lab1', type: 'copper', layers: ['L1', 'L2'] },
+      { from: 'sch_ap_lab1', to: 'sch_students_lab1', type: 'wifi', layers: ['L1', 'L2'] },
+      { from: 'sch_lab2_sw', to: 'sch_teacher_2', type: 'copper', layers: ['L1', 'L2'] },
+      { from: 'sch_lab2_sw', to: 'sch_ap_lab2', type: 'poe', layers: ['L1', 'L2'] },
+      { from: 'sch_lab2_sw', to: 'sch_students_lab2', type: 'copper', layers: ['L1', 'L2'] },
+      { from: 'sch_ap_lab2', to: 'sch_students_lab2', type: 'wifi', layers: ['L1', 'L2'] },
+      { from: 'sch_core_gw', to: 'sch_ap_staff_hall', type: 'poe', layers: ['L1', 'L2'] },
+      { from: 'sch_ap_staff_hall', to: 'sch_teacher_3_guest', type: 'wifi', layers: ['L1', 'L2'] },
+
+      // Objekt C: Menší firmička (SMB)
+      { from: 'smb_router', to: 'smb_switch', type: 'fiber_mmf', layers: ['L1', 'L2', 'L3'] },
+      { from: 'smb_switch', to: 'smb_ap_users', type: 'poe', layers: ['L1', 'L2', 'L4-7'] },
+
+      // Objekt D: Rodinný dům (SOHO)
+      { from: 'home_ont', to: 'home_router', type: 'copper', layers: ['L1', 'L2', 'L3'] },
+      { from: 'home_router', to: 'home_devices', type: 'wifi', layers: ['L1', 'L2', 'L3', 'L4-7'] }
+    ];
+
+    // =========================================================================
+    // 3. ENCYKLOPEDIE CCNA 200-301 v1.1 & SCÉNÁŘE VŠECH 5 BUDOV (ČESKY)
+    // =========================================================================
+    const CCNA_TOPICS = [
+      // --- KATEGORIE 6: REÁLNÉ SCÉNÁŘE BUDOV (ŠKOLA, FIRMA, SMB, DŮM, INTERNET) ---
+      {
+        cat: '6. Reálné scénáře budov (Škola, Firma, SMB, Dům)',
+        code: '🏫 Škola: Učitelé vs. Žáci',
+        title: 'Střední škola: 2 IT Učebny, 3 Učitelé, 10 Žáků, WLC & ACL',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        nodes: ['sch_core_gw', 'sch_server', 'sch_wlc', 'sch_lab1_sw', 'sch_lab2_sw', 'sch_teacher_1', 'sch_teacher_2', 'sch_teacher_3_guest', 'sch_students_lab1', 'sch_students_lab2', 'sch_ap_lab1', 'sch_ap_lab2', 'sch_ap_staff_hall'],
+        whatIsIt: 'Campus Segmentation (VLAN 10 Učitelé, VLAN 20 Žáci, VLAN 99 Host) + 802.1X RADIUS & Inter-VLAN ACL.',
+        howLayerWorks: 'L2: Každý učitel (Novák, Dvořáková, Svoboda) i student (1–10) se ověří přes 802.1X vůči školnímu serveru. L3: Extended ACL na Core L3 switchi pustí učitele na Bakaláře, ale studentům vstup do učitelské sítě zakáže.',
+        buildingRole: 'Ukazuje kompletní školní síť se dvěma počítačovými učebnami, sborovnou, školní vrátnicí a Wi-Fi roamingem.',
+        examTip: 'U zkoušky CCNA se často řeší: jak zabránit studentům v přístupu na servery učitelů při zachování přístupu na internet → odpověď: Extended ACL na Inter-VLAN bráně.'
+      },
+      {
+        cat: '6. Reálné scénáře budov (Škola, Firma, SMB, Dům)',
+        code: '🏢 Firma: Wi-Fi & 802.1X',
+        title: 'Velká firma: Petr (IT 802.1X), Jana (Účetní ACL) & Lucie (Guest)',
+        layers: ['L2', 'L3', 'L4-7'],
+        nodes: ['ent_user_petr', 'ent_user_jana', 'ent_user_lucie', 'ent_ap1', 'ent_ap2', 'ent_wlc', 'ent_services', 'ent_dmz_server', 'ent_dc_servers'],
+        whatIsIt: 'Enterprise Role-Based Access Control (802.1X EAP-TLS, TACACS+, Guest Captive Portal & Extended ACL).',
+        howLayerWorks: 'L2/L7: Petr má certifikát 802.1X + TACACS+ na správu; Jana je v účetní VLAN 20 s ACL jen na ERP server; Lucie je izolována v VLAN 99 přes Captive Portal jen na internet.',
+        buildingRole: 'Demonstruje rozdílná oprávnění různých lidí na jedné firemní Wi-Fi infrastruktuře.',
+        examTip: 'Captive Portal (Web Authentication) přesměruje HTTP/HTTPS požadavek hosta na přihlašovací stránku předtím, než mu WLC otevře přístup na internet.'
+      },
+      {
+        cat: '6. Reálné scénáře budov (Škola, Firma, SMB, Dům)',
+        code: '👮 Fyzická bezpečnost & PoE',
+        title: 'Vrátnice, Čipové Turnikety & PoE IP Kamery (Firma & Škola)',
+        layers: ['L1', 'L2', 'L4-7'],
+        nodes: ['ent_rec_sw', 'ent_gatekeeper', 'ent_turnstile', 'ent_cam_1', 'ent_cam_2', 'ent_nvr', 'sch_porter', 'sch_turnstile', 'sch_cam_hall'],
+        whatIsIt: 'Physical Access Control (RFID Smart Cards + Biometrics), PoE+ (802.3at) & Port Security (CCNA 1.1.h, 5.2, 5.7).',
+        howLayerWorks: 'L1: Switche dodávají elektřinu po UTP kabelu (PoE+) kamerám i turniketům. L2: Port Security chrání kamery proti odpojení a připojení cizího PC.',
+        buildingRole: 'Propojuje fyzickou ostrahu budov (vrátný, školník, turnikety) se síťovou infrastrukturou.',
+        examTip: 'Bez fyzické bezpečnosti (zamčená serverovna, turnikety, Port Security) lze obejít i sebelepší softwarové heslo!'
+      },
+      {
+        cat: '6. Reálné scénáře budov (Škola, Firma, SMB, Dům)',
+        code: '🏪 SMB Pobočka & IPsec VPN',
+        title: 'Menší firmička: Router-on-a-Stick + IPsec Site-to-Site VPN do HQ',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        nodes: ['smb_router', 'smb_switch', 'smb_ap_users', 'ent_vpn_gw', 'ent_dc_servers', 'isp_backbone_2'],
+        whatIsIt: 'Small Business Network (ROAS) + Encrypted IPsec Site-to-Site VPN Tunnel (CCNA 2.1.c & 5.5).',
+        howLayerWorks: 'L2/L3: SMB Router směruje lokální VLANy přes subinterfaces (802.1Q) a zároveň šifruje veškerou komunikaci do Velké firmy přes IPsec VPN tunel.',
+        buildingRole: 'Ukazuje, jak menší pobočka bezpečně pracuje s firemním ERP serverem přes veřejný internet.',
+        examTip: 'Site-to-Site VPN je trvalý tunel mezi dvěma branami (routery/firewally); Remote Access VPN používá klient (např. AnyConnect) na notebooku.'
+      },
+      {
+        cat: '6. Reálné scénáře budov (Škola, Firma, SMB, Dům)',
+        code: '🏠 Rodinný dům (SOHO)',
+        title: 'Rodinný dům: Optický ONT, Domácí Wi-Fi Router (NAT/DHCP) & PC',
+        layers: ['L1', 'L2', 'L3', 'L4-7'],
+        nodes: ['home_ont', 'home_router', 'home_devices', 'isp_backbone_2', 'internet_cloud'],
+        whatIsIt: 'SOHO Architecture – Optical ONT + Integrated Wireless Router (NAT/PAT, DHCP, WPA2/WPA3-PSK) (CCNA 1.2.e).',
+        howLayerWorks: 'L1: ONT převádí optiku na Ethernet. L2/L3/L7: Domácí router v jedné krabičce spojuje switch, Wi-Fi AP, DHCP server a NAT/PAT překlad do internetu.',
+        buildingRole: 'Přímé srovnání jednoduché domácí sítě s komplexní sítí školy a velké firmy.',
+        examTip: 'SOHO (Small Office / Home Office) je samostatný bod osnov CCNA 1.2.e – pamatuj si, že integruje více síťových funkcí do jednoho zařízení.'
+      },
+
+      // --- KATEGORIE 1: L1/L2 ZÁKLADY & SWITCHING (1.1–2.9) ---
+      {
+        cat: '1. L1/L2 Základy & Switching (1.1–2.9)',
+        code: 'SMF / MMF / UTP & PoE',
+        title: 'Optické kabely (SMF vs. MMF), Metalika UTP & PoE (1.1.h, 1.3)',
+        layers: ['L1'],
+        nodes: ['isp_backbone_1', 'ent_edge_router', 'ent_dc_spine', 'ent_acc_sw2', 'ent_ap1', 'ent_cam_1', 'home_ont', 'home_devices'],
+        whatIsIt: 'Physical Layer Media – Single-Mode Fiber, Multimode Fiber, Cat6 UTP & Power over Ethernet.',
+        howLayerWorks: 'Čistá L1 (Fyzická vrstva): Žlutá SMF optika vede kilometry od ISP; oranžová MMF propojuje switche uvnitř budov; UTP napájí kamery, telefony a AP přes PoE.',
+        buildingRole: 'Fyzický základ všech 5 zón na mapě.',
+        examTip: 'Přímý kabel (Straight-through) spojuje různá zařízení (PC–Switch); křížený (Cross-over) stejná zařízení, ale moderní gigabitové porty mají Auto-MDIX.'
+      },
+      {
+        cat: '1. L1/L2 Základy & Switching (1.1–2.9)',
+        code: 'VLAN, 802.1Q & CDP/LLDP',
+        title: 'VLAN segmentace, 802.1Q Trunk, Native VLAN & CDP/LLDP (2.1–2.3)',
+        layers: ['L2'],
+        nodes: ['ent_acc_sw1', 'ent_core_sw1', 'ent_ip_phone', 'sch_lab1_sw', 'sch_core_gw', 'smb_switch', 'smb_router'],
+        whatIsIt: 'Virtual LANs, IEEE 802.1Q Tagging, Voice VLAN & Layer 2 Discovery Protocols (CDP & LLDP).',
+        howLayerWorks: 'L2: 802.1Q vkládá 4bajtový tag s číslem VLAN (kromě Native VLAN); CDP (Cisco) a LLDP (otevřený standard) odhalují připojené sousedy a IP telefony.',
+        buildingRole: 'Rozděluje uživatele ve firmě, škole i SMB pobočce do logicky oddělených sítí.',
+        examTip: 'Native VLAN musí být na obou koncích 802.1Q trunku stejná (výchozí je VLAN 1, z bezpečnostních důvodů se mění na nepoužívanou VLAN).'
+      },
+      {
+        cat: '1. L1/L2 Základy & Switching (1.1–2.9)',
+        code: 'Rapid PVST+ & LACP',
+        title: 'Spanning Tree (Root Bridge, BPDU Guard) & LACP EtherChannel (2.4–2.5)',
+        layers: ['L1', 'L2'],
+        nodes: ['ent_core_sw1', 'ent_core_sw2', 'ent_acc_sw1', 'ent_acc_sw2', 'ent_wlc'],
+        whatIsIt: 'Rapid PVST+ Spanning Tree Protocol & LACP EtherChannel (IEEE 802.3ad) (CCNA 2.4 & 2.5).',
+        howLayerWorks: 'L2: LACP spojuje více fyzických kabelů do jednoho logického svazku; Rapid PVST+ brání smyčkám (volí Root Bridge podle nejnižšího Bridge ID).',
+        buildingRole: 'Zajišťuje vysokou propustnost a odolnost proti výpadku kabelů ve Velké firmě.',
+        examTip: 'U EtherChannelu se musí na obou stranách shodovat rychlost, duplex, režim portu (Access/Trunk) a povolené VLANy.'
+      },
+
+      // --- KATEGORIE 2: IP, SMĚROVÁNÍ & SLUŽBY (3.1–4.9) ---
+      {
+        cat: '2. IP, Směrování & Služby (3.1–4.9)',
+        code: 'OSPFv2, AD & HSRP',
+        title: 'Směrovací tabulka, OSPF Area 0 (DR/BDR) & HSRP Redundance (3.1–3.5)',
+        layers: ['L2', 'L3'],
+        nodes: ['ent_core_sw1', 'ent_core_sw2', 'ent_ospf_r1', 'ent_edge_router', 'isp_backbone_2'],
+        whatIsIt: 'Single-Area OSPFv2, Administrative Distance, Longest Prefix Match & HSRP (FHRP) (CCNA 3.1–3.5).',
+        howLayerWorks: 'L3: Router vybírá cestu s nejdelší maskou (Longest Prefix Match) a nejnižší AD (Connected=0, Static=1, OSPF=110). HSRP sdílí virtuální bránu mezi dvěma Core switchi.',
+        buildingRole: 'Směrovací mozek Velké firmy.',
+        examTip: 'Longest Prefix Match má vždy přednost před Administrative Distance! Např. /28 cesta přes OSPF (AD 110) vyhraje nad /24 statickou cestou (AD 1).'
+      },
+      {
+        cat: '2. IP, Směrování & Služby (3.1–4.9)',
+        code: 'NAT/PAT, DHCP, DNS, Syslog',
+        title: 'PAT Overload, DHCP Relay, DNS, NTP, Syslog (0–7), SNMP & QoS (4.1–4.9)',
+        layers: ['L3', 'L4-7'],
+        nodes: ['ent_edge_router', 'ent_services', 'public_dns_ntp', 'sch_server', 'home_router'],
+        whatIsIt: 'Core IP Services – NAT/PAT, DHCP DORA & Relay, DNS, NTP, Syslog, SNMP, QoS & TFTP/FTP (CCNA 4.1–4.9).',
+        howLayerWorks: 'L3–L7: Překlad privátních IP na veřejnou (PAT), přidělování IP přes DHCP, synchronizace času (NTP) a centrální logování událostí (Syslog).',
+        buildingRole: 'Neviditelné služby, bez kterých by nefungovala žádná budova na mapě.',
+        examTip: 'Zapamatuj si úrovně Syslogu 0–7 (0 Emergency, 1 Alert, 2 Critical, 3 Error, 4 Warning, 5 Notification, 6 Informational, 7 Debugging).'
+      },
+
+      // --- KATEGORIE 3: BEZPEČNOST & AUTOMATIZACE (5.1–6.7) ---
+      {
+        cat: '3. Bezpečnost & Automatizace (5.1–6.7)',
+        code: 'L2 Security (DAI/Snooping)',
+        title: 'Port Security, DHCP Snooping & Dynamic ARP Inspection (5.7)',
+        layers: ['L2'],
+        nodes: ['ent_acc_sw2', 'ent_rec_sw', 'ent_cam_1', 'sch_lab2_sw'],
+        whatIsIt: 'Layer 2 Security Triad – Port Security, DHCP Snooping & Dynamic ARP Inspection (DAI).',
+        howLayerWorks: 'L2: Chrání přístupové porty ve firmě i ve škole před podvržením MAC adresy, falešným DHCP serverem a ARP spoofing útokem.',
+        buildingRole: 'Ochrana proti útokům zevnitř budovy (např. od nezbedného studenta v učebně).',
+        examTip: 'Výchozí režim porušení (Violation mode) u Port Security je Shutdown.'
+      },
+      {
+        cat: '3. Bezpečnost & Automatizace (5.1–6.7)',
+        code: 'SDN, REST API, JSON & AI',
+        title: 'DNA Center, Control/Data Plane, REST API, JSON, Ansible & AI (6.1–6.7)',
+        layers: ['L3', 'L4-7'],
+        nodes: ['ent_sdn_ai', 'ent_core_sw2', 'ent_dc_spine'],
+        whatIsIt: 'Software-Defined Networking (SDN), REST APIs, JSON, Ansible/Terraform & AI/ML Network Ops (CCNA 6.1–6.7).',
+        howLayerWorks: 'L7: SDN kontrolér odděluje Control Plane od Data Plane, komunikuje přes Northbound REST API (JSON) a Southbound API (NETCONF) a využívá AI/ML predikci.',
+        buildingRole: 'Moderní správa sítě v podnikové zóně.',
+        examTip: 'Ansible je agentless (nevyžaduje instalaci agenta na Cisco zařízení – připojuje se přes SSH) a používá formát YAML.'
+      }
+    ];
+
+    // =========================================================================
+    // 4. INICIALIZACE THREE.JS 3D SCÉNY & OVLÁDÁNÍ
+    // =========================================================================
+    const container = document.getElementById('canvas-wrapper');
+    const labelsContainer = document.getElementById('labels-container');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x040812);
+    scene.fog = new THREE.FogExp2(0x040812, 0.0046);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 600);
+    camera.position.set(-12, 68, 86);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.maxPolarAngle = Math.PI / 2.1;
+    controls.minDistance = 8;
+    controls.maxDistance = 190;
+    controls.target.set(-12, 0, -2);
+
+    // Světla
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.0);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.15);
+    dirLight.position.set(40, 75, 45);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    const sd = 85;
+    dirLight.shadow.camera.left = -sd;
+    dirLight.shadow.camera.right = sd;
+    dirLight.shadow.camera.top = sd;
+    dirLight.shadow.camera.bottom = -sd;
+    scene.add(dirLight);
+
+    const gridHelper = new THREE.GridHelper(180, 90, 0x1e293b, 0x0f172a);
+    gridHelper.position.y = -0.05;
+    scene.add(gridHelper);
+
+    // =========================================================================
+    // 5. PODLAHY 5 HLAVNÍCH BUDOV / ZÓN + HRANIČNÍ ZEĎ INSIDE vs. OUTSIDE
+    // =========================================================================
+    const buildingGroups = {
+      OUTSIDE: new THREE.Group(),
+      ENTERPRISE: new THREE.Group(),
+      SCHOOL: new THREE.Group(),
+      SMB: new THREE.Group(),
+      HOME: new THREE.Group()
+    };
+    Object.values(buildingGroups).forEach(g => scene.add(g));
+
+    const buildingVisibility = {
+      OUTSIDE: true,
+      ENTERPRISE: true,
+      SCHOOL: true,
+      SMB: true,
+      HOME: true
+    };
+
+    function createBuildingFloor(buildingKey, x, z, w, d, colorHex, borderHex) {
+      const geo = new THREE.BoxGeometry(w, 0.35, d);
+      const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.78, metalness: 0.15 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, -0.18, z);
+      mesh.receiveShadow = true;
+      buildingGroups[buildingKey].add(mesh);
+
+      const edges = new THREE.EdgesGeometry(geo);
+      const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: borderHex }));
+      line.position.copy(mesh.position);
+      buildingGroups[buildingKey].add(line);
+    }
+
+    // Objekt E: Vnější svět (OUTSIDE)
+    createBuildingFloor('OUTSIDE', -58, -4, 24, 68, 0x21110b, 0xf97316);
+    // Objekt A: Velká Firma (ENTERPRISE)
+    createBuildingFloor('ENTERPRISE', -13, -22, 48, 38, 0x0c1b2e, 0x38bdf8);
+    // Objekt B: Střední Škola (SCHOOL)
+    createBuildingFloor('SCHOOL', -13, 23, 48, 32, 0x1f1a0d, 0xfacc15);
+    // Objekt C: Menší Firmička (SMB)
+    createBuildingFloor('SMB', 29, -22, 24, 34, 0x0b2220, 0x2dd4bf);
+    // Objekt D: Rodinný Dům (HOME)
+    createBuildingFloor('HOME', 29, 22, 24, 30, 0x220f1c, 0xf472b6);
+
+    // VELKÁ BEZPEČNOSTNÍ HRANIČNÍ ZEĎ: OUTSIDE (vlevo) vs. INSIDE (všechny 4 budovy vpravo) na x = -42
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.5,
+      transparent: true,
+      opacity: 0.72
+    });
+    const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(1.0, 3.6, 82), wallMat);
+    wallMesh.position.set(-42, 1.7, -1);
+    scene.add(wallMesh);
+
+    // 4 svítící brány na zdi (pro Firmu, Školu, SMB a Dům)
+    [-34, -22, 14, 20].forEach(zPos => {
+      const gate = new THREE.Mesh(
+        new THREE.TorusGeometry(1.4, 0.16, 10, 22),
+        new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.65 })
+      );
+      gate.rotation.y = Math.PI / 2;
+      gate.position.set(-42, 1.5, zPos);
+      scene.add(gate);
+    });
+
+    // Podlahové cedule pro 5 objektů + hranici
+    const FLOOR_SIGNS = [
+      { text: '🌍 OBJEKT E: VNĚJŠÍ SVĚT (INTERNET, ISP & CLOUD)', pos: [-58, 0.2, -39.5], color: '#fb923c', border: '#f97316', bKey: 'OUTSIDE' },
+      { text: '🛡️ HRANICE: OUTSIDE ➔ INSIDE (4 BUDOVY)', pos: [-42, 4.2, -1], color: '#fca5a5', border: '#ef4444', bKey: 'ALL' },
+      { text: '🏢 OBJEKT A: VELKÁ FIRMA (ENTERPRISE HQ & DATACENTRUM)', pos: [-13, 0.2, -42.5], color: '#7dd3fc', border: '#38bdf8', bKey: 'ENTERPRISE' },
+      { text: '🏫 OBJEKT B: STŘEDNÍ ŠKOLA (2 IT UČEBNY, 3 UČITELÉ, 10 ŽÁKŮ)', pos: [-13, 0.2, 40.5], color: '#fde047', border: '#facc15', bKey: 'SCHOOL' },
+      { text: '🏪 OBJEKT C: MENŠÍ FIRMIČKA (SMB POBOČKA + VPN)', pos: [29, 0.2, -40.5], color: '#5eead4', border: '#2dd4bf', bKey: 'SMB' },
+      { text: '🏠 OBJEKT D: RODINNÝ DŮM (SOHO / OPTIKA + WI-FI)', pos: [29, 0.2, 38.5], color: '#f9a8d4', border: '#f472b6', bKey: 'HOME' }
+    ];
+
+    const floorSignElements = FLOOR_SIGNS.map(s => {
+      const el = document.createElement('div');
+      el.className = 'zone-sign';
+      el.textContent = s.text;
+      el.style.color = s.color;
+      el.style.borderColor = s.border;
+      el.onclick = () => flyToBuilding(s.bKey);
+      labelsContainer.appendChild(el);
+      return { el, pos: new THREE.Vector3(...s.pos), bKey: s.bKey };
+    });
+
+    // =========================================================================
+    // 6. TVORBA 3D MODELŮ ZAŘÍZENÍ, UČITELŮ, STUDENTŮ, KAMER A BUDOV
+    // =========================================================================
+    const nodeObjects = {};
+
+    function buildDeviceMesh(node) {
+      const group = new THREE.Group();
+      const materials = [];
+
+      const addPart = (geo, color, x, y, z, emissive = 0x000000, emissiveInt = 0) => {
+        const mat = new THREE.MeshStandardMaterial({
+          color,
+          roughness: 0.35,
+          metalness: 0.22,
+          emissive,
+          emissiveIntensity: emissiveInt,
+          transparent: true,
+          opacity: 1
+        });
+        materials.push(mat);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.userData.nodeId = node.id;
+        group.add(mesh);
+        return mesh;
+      };
+
+      switch (node.type) {
+        case 'cloud_internet':
+        case 'cloud_saas': {
+          const isInt = node.type === 'cloud_internet';
+          const col = isInt ? 0xf97316 : 0x38bdf8;
+          const em = isInt ? 0x9a3412 : 0x0369a1;
+          addPart(new THREE.SphereGeometry(2.5, 20, 20), col, 0, 0.7, 0, em, 0.5);
+          addPart(new THREE.SphereGeometry(1.8, 18, 18), col, -2.0, 0.2, 0.4, em, 0.45);
+          addPart(new THREE.SphereGeometry(1.9, 18, 18), col, 2.0, 0.3, -0.3, em, 0.45);
+          addPart(new THREE.SphereGeometry(1.6, 16, 16), col, 0.3, 0.2, 1.7, em, 0.45);
+          addPart(new THREE.SphereGeometry(1.6, 16, 16), col, -0.4, 0.3, -1.6, em, 0.45);
+          const ring = addPart(new THREE.TorusGeometry(3.2, 0.08, 10, 36), 0xfbbf24, 0, 0.4, 0, 0xf59e0b, 0.6);
+          ring.rotation.x = Math.PI / 2.3;
+          break;
+        }
+        case 'router': {
+          addPart(new THREE.CylinderGeometry(1.35, 1.35, 0.95, 24), 0x0284c7, 0, 0.48, 0, 0x0369a1, 0.25);
+          addPart(new THREE.CylinderGeometry(1.2, 1.2, 0.1, 24), 0x38bdf8, 0, 0.98, 0, 0x0ea5e9, 0.4);
+          addPart(new THREE.BoxGeometry(1.6, 0.14, 0.22), 0xffffff, 0, 1.05, 0, 0xffffff, 0.3);
+          addPart(new THREE.BoxGeometry(0.22, 0.14, 1.6), 0xffffff, 0, 1.05, 0, 0xffffff, 0.3);
+          break;
+        }
+        case 'firewall': {
+          addPart(new THREE.BoxGeometry(2.4, 2.0, 1.0), 0xe11d48, 0, 1.0, 0, 0x9f1239, 0.4);
+          for (let r = 0; r < 3; r++) {
+            addPart(new THREE.BoxGeometry(2.5, 0.08, 1.06), 0xfda4af, 0, 0.45 + r * 0.58, 0);
+          }
+          addPart(new THREE.OctahedronGeometry(0.45, 0), 0xfbbf24, 0, 2.4, 0, 0xf59e0b, 0.6);
+          break;
+        }
+        case 'switch_l3':
+        case 'switch_l2': {
+          const isL3 = node.type === 'switch_l3';
+          const col = isL3 ? 0x0891b2 : 0x10b981;
+          addPart(new THREE.BoxGeometry(2.4, 0.7, 1.5), col, 0, 0.35, 0, col, 0.25);
+          for (let p = -4; p <= 4; p++) {
+            addPart(new THREE.BoxGeometry(0.14, 0.2, 0.08), 0x0f172a, p * 0.22, 0.35, 0.77);
+            addPart(new THREE.BoxGeometry(0.07, 0.07, 0.05), 0x4ade80, p * 0.22, 0.5, 0.78, 0x22c55e, 0.8);
+          }
+          if (isL3) {
+            addPart(new THREE.CylinderGeometry(0.5, 0.5, 0.2, 16), 0x38bdf8, 0, 0.8, 0, 0x0284c7, 0.5);
+          }
+          break;
+        }
+        case 'server_rack':
+        case 'server':
+        case 'server_ext': {
+          const h = node.type === 'server_rack' ? 3.0 : 2.3;
+          const col = node.type === 'server_ext' ? 0xd97706 : 0x334155;
+          addPart(new THREE.BoxGeometry(1.75, h, 1.75), col, 0, h / 2, 0, 0x1e293b, 0.2);
+          const slots = node.type === 'server_rack' ? 5 : 4;
+          for (let s = 0; s < slots; s++) {
+            const yy = 0.42 + s * 0.48;
+            addPart(new THREE.BoxGeometry(1.45, 0.28, 0.08), 0x0f172a, 0, yy, 0.88);
+            addPart(new THREE.SphereGeometry(0.06, 8, 8), s % 2 === 0 ? 0x38bdf8 : 0x4ade80, -0.52, yy, 0.93, 0x38bdf8, 0.8);
+          }
+          break;
+        }
+        case 'wlc': {
+          addPart(new THREE.BoxGeometry(2.1, 0.75, 1.5), 0x0d9488, 0, 0.38, 0, 0x115e59, 0.35);
+          addPart(new THREE.TorusGeometry(0.42, 0.06, 8, 20, Math.PI), 0x5eead4, 0, 0.95, 0, 0x2dd4bf, 0.6);
+          addPart(new THREE.TorusGeometry(0.7, 0.06, 8, 20, Math.PI), 0x5eead4, 0, 0.95, 0, 0x2dd4bf, 0.6);
+          break;
+        }
+        case 'ap': {
+          addPart(new THREE.CylinderGeometry(0.95, 1.1, 0.32, 24), 0xf8fafc, 0, 0.16, 0, 0x38bdf8, 0.25);
+          addPart(new THREE.RingGeometry(0.35, 0.5, 24), 0x38bdf8, 0, 0.34, 0, 0x0ea5e9, 0.85).rotation.x = -Math.PI / 2;
+          break;
+        }
+        case 'camera': {
+          addPart(new THREE.CylinderGeometry(0.14, 0.14, 0.7, 12), 0x64748b, 0, 0.35, 0);
+          const body = addPart(new THREE.BoxGeometry(0.55, 0.5, 0.95), 0xf8fafc, 0, 0, 0.25, 0x38bdf8, 0.15);
+          body.rotation.x = 0.25;
+          const lens = addPart(new THREE.CylinderGeometry(0.18, 0.2, 0.25, 16), 0x0f172a, 0, -0.1, 0.72);
+          lens.rotation.x = Math.PI / 2 + 0.25;
+          addPart(new THREE.SphereGeometry(0.06, 8, 8), 0xef4444, 0.18, 0.15, 0.72, 0xef4444, 1.0);
+          break;
+        }
+        case 'turnstile': {
+          addPart(new THREE.BoxGeometry(0.55, 1.5, 1.8), 0x475569, -0.7, 0.75, 0, 0x1e293b, 0.2);
+          addPart(new THREE.BoxGeometry(0.55, 1.5, 1.8), 0x475569, 0.7, 0.75, 0, 0x1e293b, 0.2);
+          addPart(new THREE.BoxGeometry(0.35, 0.45, 0.35), 0x0284c7, -0.7, 1.65, 0.55, 0x38bdf8, 0.6);
+          const arm1 = addPart(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 10), 0xfbbf24, -0.15, 1.05, 0, 0xf59e0b, 0.4);
+          arm1.rotation.z = Math.PI / 2;
+          break;
+        }
+        case 'person_mobile': {
+          const shirtColors = {
+            ent_user_petr: 0x0284c7,
+            ent_user_jana: 0xe11d48,
+            ent_user_lucie: 0xf59e0b,
+            sch_teacher_3_guest: 0x8b5cf6,
+            home_devices: 0xec4899
+          };
+          const shirt = shirtColors[node.id] || 0x10b981;
+          addPart(new THREE.CylinderGeometry(0.14, 0.14, 0.9, 10), 0x1e293b, -0.18, 0.45, 0);
+          addPart(new THREE.CylinderGeometry(0.14, 0.14, 0.9, 10), 0x1e293b, 0.18, 0.45, 0);
+          addPart(new THREE.CylinderGeometry(0.32, 0.28, 1.05, 14), shirt, 0, 1.4, 0, shirt, 0.25);
+          addPart(new THREE.SphereGeometry(0.28, 16, 16), 0xfde68a, 0, 2.22, 0);
+          addPart(new THREE.BoxGeometry(0.24, 0.42, 0.06), 0x38bdf8, 0.36, 1.5, 0.38, 0x38bdf8, 0.9);
+          break;
+        }
+        case 'person_desk': {
+          addPart(new THREE.BoxGeometry(1.9, 0.95, 1.0), 0x78350f, 0, 0.48, 0.3);
+          addPart(new THREE.BoxGeometry(0.9, 0.65, 0.08), 0x38bdf8, -0.35, 1.3, 0.3, 0x0284c7, 0.5);
+          addPart(new THREE.CylinderGeometry(0.32, 0.3, 1.1, 14), 0x1d4ed8, 0.2, 1.25, -0.45, 0x1e40af, 0.3);
+          addPart(new THREE.SphereGeometry(0.28, 16, 16), 0xfde68a, 0.2, 2.08, -0.45);
+          break;
+        }
+        case 'student_group_5': {
+          // 5 studentů u lavic s notebooky v jedné IT učebně!
+          const offsets = [[-2.4, -1.2], [-1.2, 1.4], [0, -1.2], [1.2, 1.4], [2.4, -1.2]];
+          offsets.forEach(([ox, oz], idx) => {
+            const col = idx % 2 === 0 ? 0xf59e0b : 0x10b981;
+            // Lavice + monitor/notebook
+            addPart(new THREE.BoxGeometry(0.95, 0.65, 0.65), 0x475569, ox, 0.32, oz + 0.35);
+            addPart(new THREE.BoxGeometry(0.55, 0.38, 0.05), 0x38bdf8, ox, 0.85, oz + 0.35, 0x0284c7, 0.5);
+            // Student
+            addPart(new THREE.CylinderGeometry(0.22, 0.2, 0.85, 12), col, ox, 0.9, oz - 0.2, col, 0.2);
+            addPart(new THREE.SphereGeometry(0.22, 12, 12), 0xfde68a, ox, 1.55, oz - 0.2);
+          });
+          break;
+        }
+        case 'phone': {
+          addPart(new THREE.BoxGeometry(1.1, 0.42, 1.0), 0x1e293b, 0, 0.21, 0);
+          addPart(new THREE.BoxGeometry(0.65, 0.32, 0.42), 0x38bdf8, 0.14, 0.44, -0.08, 0x0284c7, 0.45);
+          addPart(new THREE.BoxGeometry(0.3, 0.25, 1.1), 0x64748b, -0.42, 0.48, 0);
+          break;
+        }
+        case 'soho': {
+          addPart(new THREE.BoxGeometry(1.6, 0.38, 1.1), 0xec4899, 0, 0.19, 0, 0xbe185d, 0.35);
+          addPart(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 8), 0xf8fafc, -0.5, 0.8, -0.35);
+          addPart(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 8), 0xf8fafc, 0.5, 0.8, -0.35);
+          break;
+        }
+        case 'sdn': {
+          addPart(new THREE.BoxGeometry(2.0, 2.0, 2.0), 0x7e22ce, 0, 1.15, 0, 0x6b21a8, 0.5);
+          const halo = addPart(new THREE.TorusGeometry(1.75, 0.08, 12, 32), 0xe879f9, 0, 1.15, 0, 0xd946ef, 0.75);
+          halo.rotation.x = Math.PI / 2;
+          break;
+        }
+      }
+
+      group.position.set(node.pos[0], node.pos[1], node.pos[2]);
+      buildingGroups[node.building].add(group);
+
+      // Vytvoření plovoucí 3D HTML bubliny
+      const bubble = document.createElement('div');
+      let cls = 'node-bubble';
+      if (node.outside) cls += ' outside-bubble';
+      else if (node.person) cls += ' person-bubble';
+      else if (node.building === 'SCHOOL') cls += ' school-bubble';
+      else if (node.building === 'SMB') cls += ' smb-bubble';
+      else if (node.building === 'HOME') cls += ' home-bubble';
+      bubble.className = cls;
+
+      const layerBadges = node.layers
+        .map(l => `<span class="px-1 rounded bg-slate-800/95 text-[8px] font-bold text-sky-300 border border-slate-700">${l}</span>`)
+        .join(' ');
+      bubble.innerHTML = `
+        <div class="font-bold text-white">${node.short}</div>
+        <div class="mt-0.5 flex items-center gap-1">${layerBadges}</div>
+      `;
+      bubble.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectNode(node.id);
+      });
+      labelsContainer.appendChild(bubble);
+
+      nodeObjects[node.id] = {
+        group,
+        materials,
+        bubble,
+        data: node,
+        heightOffset: node.type.includes('cloud') ? 3.5 : (node.type === 'ap' || node.type === 'camera' ? 1.2 : 3.0)
+      };
+    }
+
+    NODES_DATA.forEach(buildDeviceMesh);
+
+    // =========================================================================
+    // 7. VYKRESLENÍ KABELŮ, OPTIKY, WI-FI VLN A IPSEC TUNELŮ V 3D
+    // =========================================================================
+    const linkMeshes = [];
+
+    function getLinkStyle(type) {
+      switch (type) {
+        case 'fiber_smf': return { color: 0xfacc15, radius: 0.085 }; // Žlutá SMF optika
+        case 'fiber_mmf': return { color: 0xf97316, radius: 0.075 }; // Oranžová MMF optika
+        case 'etherchannel': return { color: 0x06b6d4, radius: 0.12 }; // LACP EtherChannel
+        case 'vpn_tunnel': return { color: 0xf43f5e, radius: 0.11 }; // Šifrovaný IPsec VPN tunel
+        case 'poe': return { color: 0x10b981, radius: 0.07 }; // PoE+ napájení + data
+        case 'wifi': return { color: 0x38bdf8, radius: 0.06 }; // Wi-Fi vlny
+        case 'sdn_api': return { color: 0xc084fc, radius: 0.075 }; // SDN / REST API
+        default: return { color: 0x94a3b8, radius: 0.06 }; // UTP měď
+      }
+    }
+
+    LINKS_DATA.forEach(link => {
+      const nFrom = NODES_DATA.find(n => n.id === link.from);
+      const nTo = NODES_DATA.find(n => n.id === link.to);
+      if (!nFrom || !nTo) return;
+
+      const p1 = new THREE.Vector3(nFrom.pos[0], nFrom.pos[1] + 0.5, nFrom.pos[2]);
+      const p2 = new THREE.Vector3(nTo.pos[0], nTo.pos[1] + 0.5, nTo.pos[2]);
+      const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+      mid.y += (link.type === 'vpn_tunnel' || link.type === 'wifi') ? 3.2 : 0.35;
+
+      const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
+      const style = getLinkStyle(link.type);
+
+      const tubeGeo = new THREE.TubeGeometry(curve, 24, style.radius, 8, false);
+      const tubeMat = new THREE.MeshStandardMaterial({
+        color: style.color,
+        emissive: style.color,
+        emissiveIntensity: 0.35,
+        transparent: true,
+        opacity: 0.85,
+        roughness: 0.4
+      });
+      const mesh = new THREE.Mesh(tubeGeo, tubeMat);
+      scene.add(mesh);
+
+      linkMeshes.push({ mesh, mat: tubeMat, curve, data: link, nFrom, nTo });
+    });
+
+    // =========================================================================
+    // 8. PŘEPÍNÁNÍ VIDITELNOSTI 5 OBJEKTŮ & SKRÝVÁNÍ NESOUVISEJÍCÍCH BUBLIN
+    // =========================================================================
+    let activeLayerFilter = 'ALL';
+    let activeTopicIndex = -1;
+    let activeNodeId = null;
+    let autoTourTimer = null;
+
+    const LAYER_EXPLANATIONS = {
+      'ALL': 'Zobrazeny všechny viditelné budovy a uzly. Klikni na vrstvu výše nebo téma vlevo pro odfiltrování netýkajících se bublin.',
+      'L1': 'L1 (Fyzická vrstva): Zůstala jen optika SMF/MMF, kabely Cat6, ONT převodník, PoE+ napájení kamer/AP a rádiové kanály Wi-Fi (1, 6, 11). Ostatní bubliny zmizely.',
+      'L2': 'L2 (Linková vrstva): Zůstaly jen switche, VLANy (10, 20, 40, 50, 99), 802.1Q Trunky, Rapid PVST+, LACP EtherChannel, Port Security, DAI a Wi-Fi rámce.',
+      'L3': 'L3 (Síťová vrstva): Zůstaly jen routery, L3 Core switche, Spine-Leaf, IPv4/IPv6 adresování, OSPF Area 0, HSRP, NAT/PAT a IPsec VPN tunely.',
+      'L4-7': 'L4–L7 (Transport & Aplikace): Zůstali jen učitelé, studenti, zaměstnanci, rodina, ověřování 802.1X/RADIUS/TACACS+/Captive Portal, NGFW/IPS, DHCP/DNS/NTP a SDN API.'
+    };
+
+    function toggleBuildingVisibility(bKey) {
+      buildingVisibility[bKey] = !buildingVisibility[bKey];
+      buildingGroups[bKey].visible = buildingVisibility[bKey];
+
+      const btn = document.getElementById(`vis-${bKey}`);
+      if (btn) {
+        btn.textContent = buildingVisibility[bKey] ? '👁️' : '🙈';
+        btn.style.opacity = buildingVisibility[bKey] ? '1' : '0.45';
+      }
+
+      floorSignElements.forEach(s => {
+        if (s.bKey === bKey) {
+          if (buildingVisibility[bKey]) s.el.classList.remove('hidden-sign');
+          else s.el.classList.add('hidden-sign');
+        }
+      });
+
+      applyVisibilityFilter();
+    }
+
+    function applyVisibilityFilter() {
+      let allowedNodes = null;
+      let allowedLayers = null;
+
+      if (activeTopicIndex >= 0) {
+        const topic = CCNA_TOPICS[activeTopicIndex];
+        allowedNodes = new Set(topic.nodes);
+        allowedLayers = new Set(topic.layers);
+      } else if (activeNodeId) {
+        allowedNodes = new Set([activeNodeId]);
+        LINKS_DATA.forEach(l => {
+          if (l.from === activeNodeId) allowedNodes.add(l.to);
+          if (l.to === activeNodeId) allowedNodes.add(l.from);
+        });
+      }
+
+      if (activeLayerFilter !== 'ALL') {
+        allowedLayers = new Set([activeLayerFilter]);
+      }
+
+      let visibleCount = 0;
+      let totalInActiveBuildings = 0;
+
+      Object.values(nodeObjects).forEach(obj => {
+        const node = obj.data;
+        const isBuildingShown = buildingVisibility[node.building];
+        if (!isBuildingShown) {
+          obj.bubble.classList.add('hidden-bubble');
+          return;
+        }
+        totalInActiveBuildings++;
+
+        const matchesNode = !allowedNodes || allowedNodes.has(node.id);
+        const matchesLayer = !allowedLayers || node.layers.some(l => allowedLayers.has(l));
+        const isRelevant = matchesNode && matchesLayer;
+
+        if (isRelevant) {
+          visibleCount++;
+          obj.bubble.classList.remove('hidden-bubble');
+          obj.materials.forEach(m => {
+            m.opacity = 1.0;
+            m.emissiveIntensity = (node.id === activeNodeId || (allowedNodes && activeTopicIndex >= 0)) ? 0.65 : 0.3;
+          });
+        } else {
+          // OKAMŽITĚ SKRYJ BUBLINU ZAŘÍZENÍ/OSOBY, KTERÉHO SE VÝBĚR NETÝKÁ
+          obj.bubble.classList.add('hidden-bubble');
+          obj.materials.forEach(m => {
+            m.opacity = 0.14;
+            m.emissiveIntensity = 0.02;
+          });
+        }
+
+        if (node.id === activeNodeId) {
+          obj.bubble.classList.add('active-bubble');
+        } else {
+          obj.bubble.classList.remove('active-bubble');
+        }
+      });
+
+      document.getElementById('visible-count-badge').textContent = `${visibleCount} / ${totalInActiveBuildings} uzlů`;
+      document.getElementById('layer-summary-box').textContent = LAYER_EXPLANATIONS[activeLayerFilter] || '';
+
+      linkMeshes.forEach(lm => {
+        const bothBuildingsVisible = buildingVisibility[lm.nFrom.building] && buildingVisibility[lm.nTo.building];
+        lm.mesh.visible = bothBuildingsVisible;
+        if (!bothBuildingsVisible) return;
+
+        const l = lm.data;
+        const nodesMatch = !allowedNodes || (allowedNodes.has(l.from) && allowedNodes.has(l.to));
+        const layerMatch = !allowedLayers || l.layers.some(x => allowedLayers.has(x));
+        if (nodesMatch && layerMatch) {
+          lm.mat.opacity = 0.92;
+          lm.mat.emissiveIntensity = 0.55;
+        } else {
+          lm.mat.opacity = 0.07;
+          lm.mat.emissiveIntensity = 0.02;
+        }
+      });
+    }
+
+    // =========================================================================
+    // 9. RENDEROVÁNÍ LEVÉHO PANELU A PRAVÉ DETAILNÍ KARTY (ČESKY, STRUČNĚ)
+    // =========================================================================
+    const topicsListEl = document.getElementById('topics-list');
+    const detailContentEl = document.getElementById('detail-content');
+
+    function renderTopicsList(filterText = '') {
+      const q = filterText.trim().toLowerCase();
+      const grouped = {};
+      CCNA_TOPICS.forEach((t, idx) => {
+        if (q && !t.code.toLowerCase().includes(q) && !t.title.toLowerCase().includes(q) && !t.whatIsIt.toLowerCase().includes(q)) {
+          return;
+        }
+        if (!grouped[t.cat]) grouped[t.cat] = [];
+        grouped[t.cat].push({ ...t, idx });
+      });
+
+      topicsListEl.innerHTML = '';
+      Object.entries(grouped).forEach(([catName, items]) => {
+        const section = document.createElement('div');
+        section.className = 'space-y-1';
+        section.innerHTML = `<div class="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider px-1">${catName}</div>`;
+
+        items.forEach(item => {
+          const isSelected = item.idx === activeTopicIndex;
+          const btn = document.createElement('button');
+          btn.className = `w-full text-left px-2.5 py-1.5 rounded-xl border transition flex items-center justify-between gap-2 ${
+            isSelected
+              ? 'bg-sky-600/35 border-sky-400 text-white shadow-lg'
+              : 'bg-slate-900/80 hover:bg-slate-800 border-slate-800 text-slate-200'
+          }`;
+          btn.innerHTML = `
+            <div>
+              <div class="text-xs font-extrabold ${isSelected ? 'text-amber-300' : 'text-sky-300'}">${item.code}</div>
+              <div class="text-[10.5px] text-slate-300 leading-tight mt-0.5">${item.title}</div>
+            </div>
+            <div class="flex flex-col items-end gap-0.5 shrink-0">
+              ${item.layers.map(l => `<span class="text-[8.5px] font-bold px-1 rounded bg-slate-950 text-slate-300 border border-slate-700">${l}</span>`).join('')}
+            </div>
+          `;
+          btn.onclick = () => selectTopic(item.idx);
+          section.appendChild(btn);
+        });
+        topicsListEl.appendChild(section);
+      });
+    }
+
+    function renderDetailCard(item, isTopic = false) {
+      const layerBadges = item.layers.map(l => {
+        const colors = {
+          'L1': 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+          'L2': 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+          'L3': 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+          'L4-7': 'bg-purple-500/20 text-purple-300 border-purple-500/40'
+        };
+        return `<span class="px-2 py-0.5 rounded-md text-xs font-extrabold border ${colors[l] || 'bg-slate-800 text-white'}">${l}</span>`;
+      }).join(' ');
+
+      const buildingNames = {
+        OUTSIDE: '🌍 Vnější svět (Outside)',
+        ENTERPRISE: '🏢 Velká firma (HQ)',
+        SCHOOL: '🏫 Střední škola',
+        SMB: '🏪 Menší firmička (SMB)',
+        HOME: '🏠 Rodinný dům (SOHO)'
+      };
+
+      const badge = !isTopic
+        ? `<span class="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40">${buildingNames[item.building] || 'Zařízení'}</span>`
+        : `<span class="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">📘 Téma zkoušky CCNA 200-301</span>`;
+
+      detailContentEl.innerHTML = `
+        <div class="space-y-2.5">
+          <div>
+            <div class="flex flex-wrap items-center gap-1.5 mb-1">
+              ${badge}
+              ${layerBadges}
+            </div>
+            <h2 class="text-sm sm:text-base font-extrabold text-white leading-snug">${item.title || item.name}</h2>
+            ${item.ip ? `<div class="mono text-[10.5px] text-sky-300 bg-slate-900/95 px-2.5 py-1 rounded-lg border border-slate-800 mt-1">${item.ip}</div>` : ''}
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
+            <div class="text-[10.5px] font-extrabold uppercase tracking-wider text-sky-400">1. Co to je & Anglický pojem</div>
+            <div class="text-xs text-slate-200 leading-relaxed">${item.whatIsIt}</div>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
+            <div class="text-[10.5px] font-extrabold uppercase tracking-wider text-amber-400">2. Jak pracuje na vrstvách (L1–L7)</div>
+            <div class="text-xs text-slate-200 leading-relaxed">${item.howLayerWorks}</div>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-emerald-950/30 border border-emerald-500/30 space-y-1">
+            <div class="text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-400">3. Role v této budově</div>
+            <div class="text-xs text-emerald-100 leading-relaxed">${item.buildingRole || item.companyRole}</div>
+          </div>
+
+          ${item.examTip ? `
+          <div class="p-2.5 rounded-xl bg-indigo-950/35 border border-indigo-500/35 space-y-1">
+            <div class="text-[10.5px] font-extrabold uppercase tracking-wider text-indigo-300">🎯 Tip ke zkoušce CCNA</div>
+            <div class="text-xs text-indigo-100 leading-relaxed">${item.examTip}</div>
+          </div>` : ''}
+        </div>
+      `;
+    }
+
+    function showDefaultOverviewCard() {
+      detailContentEl.innerHTML = `
+        <div class="space-y-2.5">
+          <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
+            <div class="text-xs font-extrabold text-sky-400">🌐 5 Propojených Světů v 1 Mapě</div>
+            <ul class="text-xs text-slate-200 space-y-1 list-disc pl-4">
+              <li><strong>🌍 Vnější svět (vlevo od zdi):</strong> ISP 1 a ISP 2, Veřejný Internet, Cloud a DNS 8.8.8.8.</li>
+              <li><strong>🏢 Velká firma (vlevo nahoře):</strong> NGFW, DMZ, Vrátný + Kamery, 802.1X Wi-Fi, OSPF/HSRP, Spine-Leaf DC a SDN/AI.</li>
+              <li><strong>🏫 Střední škola (vlevo dole):</strong> Školní vrátnice, 2 IT učebny, 3 učitelé (Novák, Dvořáková, Svoboda), 10 studentů a Wi-Fi AP.</li>
+              <li><strong>🏪 Menší firmička (vpravo nahoře):</strong> Router-on-a-Stick + šifrovaný IPsec VPN tunel do Velké firmy.</li>
+              <li><strong>🏠 Rodinný dům (vpravo dole):</strong> Optický ONT převodník + SOHO Wi-Fi Router (NAT/DHCP) + PC/NAS/Mobil.</li>
+            </ul>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-amber-950/30 border border-amber-500/35 space-y-1">
+            <div class="text-xs font-extrabold text-amber-300">👁️ Oddělování budov a bublin</div>
+            <p class="text-xs text-slate-200 leading-relaxed">
+              V horní liště můžeš kliknout na ikonku <strong>👁️</strong> vedle kterékoli budovy a dočasně ji celou schovat. Vpravo nahoře pak jedním klikem na <strong>L1 / L2 / L3 / L4–L7</strong> skryješ všechny netýkající se 3D bublinky.
+            </p>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 10. VÝBĚR UZLU, TÉMATU, FILTRU VRSTEV A PŘELET KAMERY
+    // =========================================================================
+    let camTargetPos = new THREE.Vector3(-12, 68, 86);
+    let camLookAt = new THREE.Vector3(-12, 0, -2);
+    let isCameraFlying = false;
+
+    function focusCameraOnPoints(points) {
+      if (!points || points.length === 0) return;
+      const box = new THREE.Box3();
+      points.forEach(p => box.expandByPoint(new THREE.Vector3(p[0], p[1], p[2])));
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const maxDim = Math.max(size.x, size.z, 14);
+
+      camLookAt.copy(center);
+      camTargetPos.set(center.x, Math.min(68, 16 + maxDim * 0.68), center.z + Math.min(75, 18 + maxDim * 0.78));
+      isCameraFlying = true;
+    }
+
+    function flyToBuilding(bKey) {
+      stopAutoTour();
+      if (bKey === 'ALL') {
+        camLookAt.set(-12, 0, -2);
+        camTargetPos.set(-12, 68, 86);
+        isCameraFlying = true;
+        return;
+      }
+      if (!buildingVisibility[bKey]) {
+        toggleBuildingVisibility(bKey);
+      }
+      const bNodes = NODES_DATA.filter(n => n.building === bKey);
+      if (bNodes.length > 0) {
+        focusCameraOnPoints(bNodes.map(n => n.pos));
+      }
+    }
+
+    function selectNode(nodeId) {
+      stopAutoTour();
+      activeTopicIndex = -1;
+      activeNodeId = nodeId;
+      renderTopicsList(document.getElementById('topic-search').value);
+      const node = NODES_DATA.find(n => n.id === nodeId);
+      if (node) {
+        renderDetailCard(node, false);
+        focusCameraOnPoints([node.pos]);
+      }
+      applyVisibilityFilter();
+    }
+
+    function selectTopic(idx) {
+      activeTopicIndex = idx;
+      activeNodeId = null;
+      const topic = CCNA_TOPICS[idx];
+      renderTopicsList(document.getElementById('topic-search').value);
+      renderDetailCard(topic, true);
+
+      // Zajisti, aby budovy zapojené v tématu byly viditelné
+      topic.nodes.forEach(nid => {
+        const n = NODES_DATA.find(x => x.id === nid);
+        if (n && !buildingVisibility[n.building]) {
+          toggleBuildingVisibility(n.building);
+        }
+      });
+
+      const pts = topic.nodes
+        .map(nid => NODES_DATA.find(n => n.id === nid))
+        .filter(Boolean)
+        .map(n => n.pos);
+      focusCameraOnPoints(pts);
+      applyVisibilityFilter();
+
+      if (topic.nodes.length >= 2) {
+        for (let i = 0; i < topic.nodes.length - 1; i++) {
+          spawnPacketBetween(topic.nodes[i], topic.nodes[i + 1], 0xfbbf24, i * 0.45);
+        }
+      }
+    }
+
+    function clearSelection() {
+      stopAutoTour();
+      activeTopicIndex = -1;
+      activeNodeId = null;
+      activeLayerFilter = 'ALL';
+      updateLayerButtonsUI();
+      renderTopicsList(document.getElementById('topic-search').value);
+      showDefaultOverviewCard();
+      applyVisibilityFilter();
+    }
+
+    function updateLayerButtonsUI() {
+      document.querySelectorAll('.layer-btn').forEach(btn => {
+        const l = btn.getAttribute('data-layer');
+        if (l === activeLayerFilter) {
+          btn.className = 'layer-btn py-1.5 px-1 rounded-lg text-[11px] font-extrabold bg-sky-600 text-white border border-sky-400 transition shadow';
+        } else {
+          btn.className = 'layer-btn py-1.5 px-1 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition';
+        }
+      });
+    }
+
+    document.querySelectorAll('.layer-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        stopAutoTour();
+        activeLayerFilter = btn.getAttribute('data-layer');
+        updateLayerButtonsUI();
+        applyVisibilityFilter();
+      });
+    });
+
+    document.getElementById('clear-selection-btn').addEventListener('click', clearSelection);
+    document.getElementById('topic-search').addEventListener('input', (e) => renderTopicsList(e.target.value));
+
+    document.getElementById('next-topic-btn').addEventListener('click', () => {
+      stopAutoTour();
+      const next = (activeTopicIndex + 1) % CCNA_TOPICS.length;
+      selectTopic(next);
+    });
+
+    const autoTourBtn = document.getElementById('auto-tour-btn');
+    function stopAutoTour() {
+      if (autoTourTimer) {
+        clearInterval(autoTourTimer);
+        autoTourTimer = null;
+        autoTourBtn.textContent = '▶ Auto';
+        autoTourBtn.classList.remove('bg-rose-600');
+      }
+    }
+    autoTourBtn.addEventListener('click', () => {
+      if (autoTourTimer) {
+        stopAutoTour();
+        return;
+      }
+      autoTourBtn.textContent = '⏹ Stop';
+      autoTourBtn.classList.add('bg-rose-600');
+      let idx = activeTopicIndex >= 0 ? activeTopicIndex : 0;
+      selectTopic(idx);
+      autoTourTimer = setInterval(() => {
+        idx = (idx + 1) % CCNA_TOPICS.length;
+        selectTopic(idx);
+      }, 4800);
+    });
+
+    const leftPanel = document.getElementById('left-panel');
+    document.getElementById('toggle-left-btn').addEventListener('click', () => {
+      leftPanel.classList.toggle('-translate-x-[110%]');
+    });
+
+    // =========================================================================
+    // 11. ANIMOVANÉ 3D PAKETY PO VŠECH SÍTÍCH A VPN TUNELECH
+    // =========================================================================
+    const activePackets = [];
+    const packetGeo = new THREE.SphereGeometry(0.34, 10, 10);
+
+    function spawnPacketBetween(fromId, toId, colorHex = 0x38bdf8, delay = 0) {
+      const lm = linkMeshes.find(
+        m => (m.data.from === fromId && m.data.to === toId) || (m.data.from === toId && m.data.to === fromId)
+      );
+      if (!lm || !lm.mesh.visible) return;
+      const reverse = lm.data.from === toId;
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      const mesh = new THREE.Mesh(packetGeo, mat);
+      mesh.visible = false;
+      scene.add(mesh);
+
+      activePackets.push({ mesh, curve: lm.curve, reverse, progress: -delay, speed: 0.015 });
+    }
+
+    setInterval(() => {
+      if (activePackets.length < 30) {
+        const visibleLinks = linkMeshes.filter(l => l.mesh.visible);
+        if (visibleLinks.length > 0) {
+          const rnd = visibleLinks[Math.floor(Math.random() * visibleLinks.length)].data;
+          const col = getLinkStyle(rnd.type).color;
+          spawnPacketBetween(rnd.from, rnd.to, col, 0);
+        }
+      }
+    }, 420);
+
+    // =========================================================================
+    // 12. WASD / ŠIPKY & KLIKÁNÍ NA 3D OBJEKTY
+    // =========================================================================
+    const keysPressed = {};
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement.tagName === 'INPUT') return;
+      keysPressed[e.key.toLowerCase()] = true;
+      isCameraFlying = false;
+    });
+    window.addEventListener('keyup', (e) => {
+      keysPressed[e.key.toLowerCase()] = false;
+    });
+
+    controls.addEventListener('start', () => { isCameraFlying = false; });
+
+    const raycaster = new THREE.Raycaster();
+    const mouseVec = new THREE.Vector2();
+    let downPos = { x: 0, y: 0 };
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      downPos = { x: e.clientX, y: e.clientY };
+    });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 5) return;
+      mouseVec.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouseVec.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouseVec, camera);
+
+      const allMeshes = [];
+      Object.values(nodeObjects).forEach(obj => {
+        if (!buildingVisibility[obj.data.building]) return;
+        obj.group.children.forEach(c => allMeshes.push(c));
+      });
+      const hits = raycaster.intersectObjects(allMeshes);
+      if (hits.length > 0 && hits[0].object.userData.nodeId) {
+        selectNode(hits[0].object.userData.nodeId);
+      }
+    });
+
+    // =========================================================================
+    // 13. PROJEKCE 3D BUBLIN & HLAVNÍ SMYČKA
+    // =========================================================================
+    const tempVec = new THREE.Vector3();
+
+    function updateScreenLabels() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      Object.values(nodeObjects).forEach(obj => {
+        if (obj.bubble.classList.contains('hidden-bubble')) return;
+
+        tempVec.set(obj.data.pos[0], obj.data.pos[1] + obj.heightOffset, obj.data.pos[2]);
+        tempVec.project(camera);
+
+        if (tempVec.z > 1) {
+          obj.bubble.style.visibility = 'hidden';
+          return;
+        }
+        obj.bubble.style.visibility = 'visible';
+        obj.bubble.style.left = `${(tempVec.x * 0.5 + 0.5) * w}px`;
+        obj.bubble.style.top = `${(-tempVec.y * 0.5 + 0.5) * h}px`;
+      });
+
+      floorSignElements.forEach(s => {
+        if (s.el.classList.contains('hidden-sign')) return;
+        tempVec.copy(s.pos).project(camera);
+        if (tempVec.z > 1) {
+          s.el.style.display = 'none';
+          return;
+        }
+        s.el.style.display = 'block';
+        s.el.style.left = `${(tempVec.x * 0.5 + 0.5) * w}px`;
+        s.el.style.top = `${(-tempVec.y * 0.5 + 0.5) * h}px`;
+      });
+    }
+
+    function handleKeyboardMovement() {
+      const moveSpeed = 0.75;
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      forward.y = 0;
+      forward.normalize();
+      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+
+      const delta = new THREE.Vector3();
+      if (keysPressed['w'] || keysPressed['arrowup']) delta.addScaledVector(forward, moveSpeed);
+      if (keysPressed['s'] || keysPressed['arrowdown']) delta.addScaledVector(forward, -moveSpeed);
+      if (keysPressed['a'] || keysPressed['arrowleft']) delta.addScaledVector(right, -moveSpeed);
+      if (keysPressed['d'] || keysPressed['arrowright']) delta.addScaledVector(right, moveSpeed);
+
+      if (delta.lengthSq() > 0) {
+        camera.position.add(delta);
+        controls.target.add(delta);
+      }
+    }
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const elapsed = clock.getElapsedTime();
+
+      handleKeyboardMovement();
+
+      if (isCameraFlying) {
+        camera.position.lerp(camTargetPos, 0.06);
+        controls.target.lerp(camLookAt, 0.06);
+        if (camera.position.distanceTo(camTargetPos) < 0.25) {
+          isCameraFlying = false;
+        }
+      }
+      controls.update();
+
+      if (nodeObjects['internet_cloud']) {
+        nodeObjects['internet_cloud'].group.position.y = 5.2 + Math.sin(elapsed * 1.4) * 0.28;
+      }
+      if (nodeObjects['public_cloud']) {
+        nodeObjects['public_cloud'].group.position.y = 4.8 + Math.cos(elapsed * 1.3) * 0.28;
+      }
+      if (nodeObjects['ent_sdn_ai']) {
+        nodeObjects['ent_sdn_ai'].group.rotation.y = elapsed * 0.5;
+      }
+
+      for (let i = activePackets.length - 1; i >= 0; i--) {
+        const p = activePackets[i];
+        p.progress += p.speed;
+        if (p.progress < 0) continue;
+        if (p.progress >= 1) {
+          scene.remove(p.mesh);
+          p.mesh.material.dispose();
+          activePackets.splice(i, 1);
+          continue;
+        }
+        p.mesh.visible = true;
+        const t = p.reverse ? 1 - p.progress : p.progress;
+        p.mesh.position.copy(p.curve.getPointAt(t));
+      }
+
+      updateScreenLabels();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.onload = function () {
+      renderTopicsList();
+      showDefaultOverviewCard();
+      applyVisibilityFilter();
+      animate();
+    };
+  </script>
+</body>
+</html>
